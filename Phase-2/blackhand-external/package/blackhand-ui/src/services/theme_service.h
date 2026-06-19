@@ -1,127 +1,119 @@
-/*
- * theme_service.h — BlackHand OS theme engine v2 (Design Pack, 12 themes).
- *
- * Core rule (blueprints §0): apps own LAYOUT; themes own color, selection
- * style, status format, divider style and footer. Every screen renders the
- * same fixed skeleton; the renderer reads ONLY style enums + tokens from
- * here. Zero layout branching on theme id anywhere.
- *
- * Legacy getters (theme_bg, theme_text_primary, ...) remain mapped so all
- * screens compile:  text_primary→fg_bright · text_muted→fg_mid ·
- * border→fg_dim · selection_*→sel_*.
- */
 #ifndef THEME_SERVICE_H
 #define THEME_SERVICE_H
-
+/*
+ * theme_service.h
+ * ----------------------------------------------------------------------------
+ * BlackHand OS theme engine. Implements the 12-theme token model from the
+ * UI Design Pack (v1.1). Apps own layout; themes own color, selection style,
+ * status-strip format, divider style and footer. Every screen reads ONLY from
+ * the active theme through the accessors below -- no screen draws raw colors.
+ *
+ *   1  amber-ledger     5  rushnyk          9  blueprint
+ *   2  phosphor-index   6  thermal-index   10  dossier (light)
+ *   3  redline-mono     7  instrument      11  one-bit
+ *   4  vale-signal      8  boot-rite       12  polar-night
+ * ----------------------------------------------------------------------------
+ */
 #include <stdint.h>
 
-/* ── selection styles ───────────────────────────────────────────────────── */
+/* How the selected row of a list is rendered. */
 typedef enum {
-    SEL_INVERT,    /* inverted bar + "> " cursor       amber / vale       */
-    SEL_INDEX,     /* "0n LABEL" + trailing ■          phosphor           */
-    SEL_BRACKET,   /* centered [ LABEL ] in accent     redline            */
-    SEL_DIAMOND,   /* ◆ filled / ◇ hollow              rushnyk, boot-rite */
-    SEL_HEAT,      /* heat block █ + colored label     thermal            */
-    SEL_REG,       /* invert + 0x0n register meta      instrument         */
-    SEL_BOX,       /* 1px outlined row, no fill        blueprint          */
-    SEL_INK,       /* solid ink bar, ··· meta dim      dossier            */
-    SEL_BIT,       /* full invert, bold                one-bit            */
-    SEL_STAR,      /* ✶ prefix, white text             polar-night        */
+    SEL_CURSOR,   /* invert bar + "> " cursor          (amber, vale)        */
+    SEL_INDEX,    /* "0n LABEL" + trailing block        (phosphor)          */
+    SEL_BRACKET,  /* centered "[ LABEL ]"               (redline)           */
+    SEL_DIAMOND,  /* "diamond LABEL" filled/hollow      (rushnyk, boot)     */
+    SEL_HEAT,     /* heat-color row + marker            (thermal)           */
+    SEL_REG,      /* invert + "0x0n" register address   (instrument)        */
+    SEL_BOX,      /* 1px outlined box + "A.n" ref       (blueprint)         */
+    SEL_INK,      /* solid ink bar                      (dossier)           */
+    SEL_BIT,      /* full invert, bold                  (one-bit)           */
+    SEL_STAR      /* "* " prefix, white text            (polar)             */
 } sel_style_t;
 
-/* ── divider styles (row 1; labeled styles show the screen tag) ─────────── */
+/* Status-strip layout for row 0 (and row 1 on the two-row instrument theme). */
 typedef enum {
-    DIV_SOLID,
-    DIV_DOTTED,    /* instrument                                          */
-    DIV_ORNAMENT,  /* ◆╳◆╳ band — rushnyk, boot-rite                      */
-    DIV_LABELED,   /* ── TAG ──  in accent — redline                      */
-    DIV_DIMENSION, /* |—— TAG ——|  drawing dimension line — blueprint     */
-    DIV_DOUBLE,    /* ═══ double rule — dossier                           */
-    DIV_CHECKER,   /* ▀▄▀▄ — one-bit                                      */
-    DIV_AURORA,    /* ▁▂▄▆▄▂▁ aurora band + rule — polar-night            */
-} div_style_t;
-
-/* ── status strip formats (row 0; instrument uses rows 0-1) ─────────────── */
-typedef enum {
-    STATUS_GLYPH,      /* ▂▄▆ · HH:MM · [▓▓░]                             */
-    STATUS_TEXT,       /* SIM:OK · HH:MM · PWR:82       phosphor          */
-    STATUS_BARS,       /* ▮▮▯▯ · HH:MM · 78%            redline           */
-    STATUS_TEXT2,      /* SIG:3/4 · HH:MM · PWR:78      dossier           */
-    STATUS_RITE,       /* SIM:OK · HH:MM · PWR:82 teal  boot-rite         */
-    STATUS_BITS,       /* ███░ · HH:MM · ██░░           one-bit           */
-    STATUS_THERMAL,    /* cold sig · clock · 4 heat-block battery         */
-    STATUS_INSTRUMENT, /* UTC HH:MM:SS ┼ / telemetry row                  */
+    ST_GLYPH,     /* signal-ramp . HH:MM . [battery]    */
+    ST_TEXT,      /* SIM:OK . HH:MM . PWR:NN            */
+    ST_TEXT2,     /* SIG:3/4 . HH:MM . PWR:NN           */
+    ST_RITE,      /* teal text telemetry               */
+    ST_UTC,       /* two-row UTC + RSSI/VBAT telemetry  */
+    ST_BITS,      /* block counts . HH:MM . blocks      */
+    ST_THERMAL    /* heat-colored signal + battery      */
 } status_style_t;
 
-/* ── footer styles (rows 18-19; action cells replace on decision screens) ─ */
+/* Divider style for the rule under the status strip. */
 typedef enum {
-    FOOTER_WORDMARK,   /* BLACKHAND · v0.4               amber / vale     */
-    FOOTER_READOUT,    /* bordered  SEL 01/04 · RDY      phosphor         */
-    FOOTER_CORNERS,    /* ◤  BH-OS  ◥                    redline          */
-    FOOTER_STAR,       /* ✶ BLACKHAND ✶ centered         rushnyk          */
-    FOOTER_HEAT,       /* HEAT=USE · σ 24H               thermal          */
-    FOOTER_SPARK,      /* ▁▂▄▂▁ sparkline · NET:LTE      instrument       */
-    FOOTER_RITE,       /* INIT OK · ✶                    boot-rite        */
-    FOOTER_TITLEBLOCK, /* BLACKHAND · SHT n/n            blueprint        */
-    FOOTER_REF,        /* REF: BLACKHAND/0.4             dossier          */
-    FOOTER_BIT,        /* inverted TAG · BLACKHAND       one-bit          */
-    FOOTER_COORDS,     /* LAT · LON                      polar-night      */
+    DV_SOLID,     /* 1px line                          */
+    DV_LABEL,     /* labeled rule  -- TAG --           (redline) */
+    DV_BAND,      /* folk ornament band                (rushnyk, boot) */
+    DV_DIM,       /* dimension line | ---- TAG ---- |  (blueprint) */
+    DV_DBL,       /* double rule                       (dossier) */
+    DV_CHK,       /* checker band                      (one-bit) */
+    DV_AUR,       /* aurora band + rule                (polar) */
+    DV_DOT        /* dotted rule                       (instrument) */
+} div_style_t;
+
+/* Footer style for the bottom strip. */
+typedef enum {
+    FT_WORDMARK,  /* BLACKHAND . v0.4                  */
+    FT_REDLINE,   /* corner ticks + BH-OS              (redline) */
+    FT_DIAMOND,   /* * BLACKHAND *                     (rushnyk) */
+    FT_UTC,       /* sparkline + NET:LTE               (instrument) */
+    FT_RITE,      /* INIT OK *                         (boot) */
+    FT_DOSSIER,   /* REF: BLACKHAND/0.4                (dossier) */
+    FT_BIT,       /* inverted tag + wordmark           (one-bit) */
+    FT_POLAR      /* GPS coordinates                   (polar) */
 } footer_style_t;
 
 typedef struct {
-    const char    *id;
-    uint32_t       bg;
-    uint32_t       fg_bright;  /* b — selected/active text                 */
-    uint32_t       fg_mid;     /* m — unselected                           */
-    uint32_t       fg_dim;     /* d — dividers, hints                      */
-    uint32_t       fg_deep;    /* x — bands, faint marks, rules            */
-    uint32_t       accent;     /* a1 — scalpel accent (redline/polar)      */
-    uint32_t       accent2;    /* a2 — bright accent (redline brackets)    */
-    uint32_t       sel_bg;
-    uint32_t       sel_fg;
+    const char    *id;         /* "amber-ledger"        */
+    const char    *label;      /* "Amber Ledger" (menu) */
+    uint32_t       bg;         /* background            */
+    uint32_t       bright;     /* selected / active     */
+    uint32_t       mid;        /* unselected items      */
+    uint32_t       dim;        /* hints, secondary      */
+    uint32_t       deep;       /* dividers, faint marks */
+    uint32_t       sel_bg;     /* inverted-bar bg (0 = use bright) */
+    uint32_t       sel_fg;     /* text on sel_bg  (0 = use bg)     */
+    uint32_t       accent;     /* identity accent (red/aurora; 0 = none) */
+    uint32_t       accent2;    /* secondary accent              */
     sel_style_t    sel_style;
-    div_style_t    div_style;
     status_style_t status_style;
+    div_style_t    div_style;
     footer_style_t footer_style;
-    uint8_t        light;      /* dossier: paper bg — semantics darken     */
-    uint8_t        stamp;      /* dossier: red stamp on MENU               */
+    uint8_t        is_light;   /* paper-tone (dossier)  */
+    uint8_t        is_heat;    /* thermal histogram menu*/
+    uint8_t        has_stamp;  /* red rotated stamp     */
+    uint8_t        is_vale;    /* event-styled amber    */
 } bh_theme_t;
 
-/* ── global semantic action colors (design pack §2) — NOT theme tokens ──── */
-#define BH_AFFIRM_BORDER         0x97C459
-#define BH_AFFIRM_TEXT           0xC0DD97
-#define BH_DESTRUCT_BORDER       0xA32D2D
-#define BH_DESTRUCT_TEXT         0xF09595
-/* on light (dossier-derived) backgrounds: */
-#define BH_AFFIRM_BORDER_LIGHT   0x2F8A3D
-#define BH_AFFIRM_TEXT_LIGHT     0x1F6B2E
-#define BH_DESTRUCT_BORDER_LIGHT 0xA32D2D
-#define BH_DESTRUCT_TEXT_LIGHT   0x8E2424
-
+/* lifecycle ----------------------------------------------------------------- */
 void theme_service_init(void);
 void theme_service_sync_from_settings(void);
 
+/* the active theme ---------------------------------------------------------- */
 const bh_theme_t *theme_active(void);
-int               theme_count(void);
-const char       *theme_id_at(int index);
+int   theme_active_index(void);
+int   theme_count(void);
+const bh_theme_t *theme_at(int index);
 
-uint32_t       theme_fg_deep(void);
-uint32_t       theme_accent(void);
-uint32_t       theme_accent2(void);
-sel_style_t    theme_sel_style(void);
-div_style_t    theme_div_style(void);
-status_style_t theme_status_style(void);
-footer_style_t theme_footer_style(void);
-int            theme_is_light(void);
-
-/* legacy getters (mapped) */
+/* token accessors (legacy names preserved for existing screens) ------------- */
 uint32_t theme_bg(void);
-uint32_t theme_text_primary(void);
-uint32_t theme_text_muted(void);
-uint32_t theme_border(void);
+uint32_t theme_text_primary(void);   /* -> bright */
+uint32_t theme_text_muted(void);     /* -> mid    */
+uint32_t theme_border(void);         /* -> deep   */
+uint32_t theme_dim(void);            /* -> dim    */
+uint32_t theme_deep(void);           /* -> deep   */
+uint32_t theme_accent(void);         /* identity accent (falls back to bright) */
 uint32_t theme_selection_bg(void);
 uint32_t theme_selection_text(void);
 const char *theme_rule_glyph(void);
-int theme_service_is_dark(void);
+int theme_service_is_dark(void);     /* 1 unless the active theme is light */
+
+/* global semantic action colors (NOT theme tokens; darken on light themes) -- */
+uint32_t theme_affirm_border(void);
+uint32_t theme_affirm_text(void);
+uint32_t theme_destruct_border(void);
+uint32_t theme_destruct_text(void);
 
 #endif
