@@ -30,8 +30,8 @@
  *
  * DISPATCH TABLE (server side)
  * ─────────────────────────────
- * Copy ipc_dispatch.c into your service's src/ directory and fill in your
- * own handler table. Do not put service-specific handlers in this library.
+ * Each service has its own ipc_dispatch.c with its handler table (see
+ * ipc_dispatch.h). Do not put service-specific handlers in this library.
  */
 
 #pragma once
