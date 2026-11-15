@@ -50,12 +50,12 @@ if [ -e /boot/ssh ] && [ -x /usr/sbin/dropbear ]; then
     # -s disables password authentication; SSH requires an authorized key.
     # -R: fallback key generation if dropbearkey failed above.
     # -P: pid file, so the readiness check below can confirm it actually bound :22.
-    /usr/sbin/dropbear -s -R -P /var/run/dropbear.pid 2>&1
+    /usr/sbin/dropbear -s -R -P /run/dropbear.pid 2>&1
 
     # Give the daemon a moment to bind port 22 then confirm it is running.
     sleep 0.3
-    if kill -0 "$(cat /var/run/dropbear.pid 2>/dev/null)" 2>/dev/null; then
-        say "ssh: dropbear running on port 22 (PID $(cat /var/run/dropbear.pid 2>/dev/null))"
+    if kill -0 "$(cat /run/dropbear.pid 2>/dev/null)" 2>/dev/null; then
+        say "ssh: dropbear running on port 22 (PID $(cat /run/dropbear.pid 2>/dev/null))"
         # Print the host fingerprint — helps diagnose "REMOTE HOST
         # IDENTIFICATION HAS CHANGED" on the dev machine. Run
         # 'ssh-keygen -R <ip>' there to fix.

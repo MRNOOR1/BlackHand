@@ -6,8 +6,8 @@
 BR2_TARGET_GENERIC_ROOT_PASSWD="$$6$$DkVZkEcFGgnMriVI$$oAu7pYTxbXOjUI/6fHjew7ynQFYfLdAHuV4FwjTPQf2rc1DDLM7rykIUWd3nwzBBcewRtwDTXKZf.3wryQrvN."
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
 # BusyBox provides /bin/sh and the tools. PID 1 is blackhand-init
-# (init=/sbin/blackhand-init in cmdline.txt), so /etc/inittab is never read.
-BR2_INIT_BUSYBOX=y
+# (init=/sbin/blackhand-init in cmdline.txt), so Buildroot installs no init.
+BR2_INIT_NONE=y
 BR2_PACKAGE_BUSYBOX=y
 BR2_PACKAGE_KMOD=y
 
