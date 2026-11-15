@@ -21,7 +21,10 @@ image: docker
 	$(DOCKER_RUN) tier0-build/build.sh $(TIER)
 
 test:
-	@set -e; for d in $(TIER_DIRS); do echo "== $$d"; $(MAKE) -s -C $$d/tests check; done
+	@set -e; for d in $(TIER_DIRS); do \
+		[ -f $$d/tests/Makefile ] || continue; \
+		echo "== $$d"; $(MAKE) -s -C $$d/tests check; \
+	done
 
 device-test:
 	@test -n "$(HOST)" || { echo "usage: make device-test TIER=N HOST=<device ip>"; exit 2; }
