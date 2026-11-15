@@ -22,8 +22,6 @@ call/SMS history).
 - **Storage:** writes are atomic (tmp + fsync + rename + fsync dir), dirs 0700,
   files 0600. A present-but-unparseable file is an error, never silently "empty".
   History is capped. A 256 KiB reserve is released on ENOSPC.
-- `ipc_framing.h` is included by the IPC library, storage, the UI and the Tier 5
-  daemons. Check all of them before changing it.
 
 ## Tests
 - Host: `make test TIER=3` covers the IPC round trip, oversize and partial frames,

@@ -14,12 +14,9 @@ endef
 
 # STAGING install — makes headers and library available to OTHER packages
 # that depend on blackhand-ipc at compile time (e.g. blackhand-audio).
-# ipc_framing.h is kept as a compatibility shim so existing services that
-# include it directly do not need to change their source.
 define BLACKHAND_IPC_INSTALL_STAGING_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/libblackhand-ipc.a    $(STAGING_DIR)/usr/lib/libblackhand-ipc.a
 	$(INSTALL) -D -m 0644 $(@D)/ipc.h                 $(STAGING_DIR)/usr/include/blackhand/ipc.h
-	$(INSTALL) -D -m 0644 $(@D)/ipc_framing.h         $(STAGING_DIR)/usr/include/blackhand/ipc_framing.h
 	$(INSTALL) -D -m 0644 $(@D)/ipc_dispatch.h        $(STAGING_DIR)/usr/include/blackhand/ipc_dispatch.h
 	$(INSTALL) -D -m 0644 $(@D)/cJSON.h               $(STAGING_DIR)/usr/include/blackhand/cJSON.h
 	$(INSTALL) -D -m 0644 $(@D)/country_codes.h       $(STAGING_DIR)/usr/include/blackhand/country_codes.h
@@ -31,7 +28,6 @@ endef
 define BLACKHAND_IPC_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/libblackhand-ipc.a    $(TARGET_DIR)/usr/lib/libblackhand-ipc.a
 	$(INSTALL) -D -m 0644 $(@D)/ipc.h                 $(TARGET_DIR)/usr/include/blackhand/ipc.h
-	$(INSTALL) -D -m 0644 $(@D)/ipc_framing.h         $(TARGET_DIR)/usr/include/blackhand/ipc_framing.h
 	$(INSTALL) -D -m 0644 $(@D)/ipc_dispatch.h        $(TARGET_DIR)/usr/include/blackhand/ipc_dispatch.h
 	$(INSTALL) -D -m 0644 $(@D)/cJSON.h               $(TARGET_DIR)/usr/include/blackhand/cJSON.h
 endef
