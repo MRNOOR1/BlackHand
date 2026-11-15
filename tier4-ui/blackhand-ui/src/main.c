@@ -607,13 +607,11 @@ int main(void) {
          * Drawing order:
          *   1. draw_frame() on the screen plane — clears + draws border/status
          *   2. screen_*_draw() on the screen plane — content inside the frame
-         *   3. draw_keypad() on the phone plane — visual keypad below screen
-         *   4. notcurses_render() — composite everything to terminal
+         *   3. notcurses_render() — composite everything to terminal
          *
          * The screen plane is a child of phone, positioned at (0,0) and
          * sized PHONE_SCREEN_ROWS × PHONE_COLS.  All screen functions see
-         * only this PHONE_SCREEN_ROWS-row canvas.  The keypad is drawn on
-         * the parent phone plane starting at KEYPAD_START_ROW.
+         * only this PHONE_SCREEN_ROWS-row canvas.
          */
         tick = (tick + 1) % 1000000;
         voice_memo_service_tick();

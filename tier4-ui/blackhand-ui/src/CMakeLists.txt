@@ -20,7 +20,6 @@ add_executable(blackhand-ui
   bh_skin.c
   draw_utils.c
   frame_renderer.c
-  keypad_renderer.c
   platform/hardware.c
   platform/headphone_input.c
   screens/screen_home.c
