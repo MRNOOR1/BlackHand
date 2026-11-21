@@ -1,16 +1,22 @@
-# Tier 1 host tests: service restart policy shared by init and svc-mgr.
+# Tier 1 host tests: the restart policy, and the service manager run for real
+# against a config in build/svc.
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -O2
 INIT = ../blackhand-init/src
-BUILD_DIR = build
+SVC = $(abspath build/svc)
 
 .PHONY: check clean
-check: $(BUILD_DIR)/restart-policy.bin
-	$(BUILD_DIR)/restart-policy.bin
+check: build/restart-policy.bin $(SVC)/svc-mgr
+	build/restart-policy.bin
+	sh svc-mgr.sh $(SVC)
 
-$(BUILD_DIR)/restart-policy.bin: $(INIT)/selftest.c $(INIT)/restart_policy.h
-	mkdir -p $(BUILD_DIR)
+build/restart-policy.bin: $(INIT)/selftest.c $(INIT)/restart_policy.h
+	mkdir -p build
 	$(CC) $(CFLAGS) -Wno-unused-function $< -o $@
 
+$(SVC)/svc-mgr: $(INIT)/service_manager.c $(INIT)/restart_policy.h
+	mkdir -p $(SVC)
+	$(CC) $(CFLAGS) -DCONFIG_PATH='"$(SVC)/services.conf"' -DLOG_DIR='"$(SVC)/log"' $< -o $@
+
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf build
