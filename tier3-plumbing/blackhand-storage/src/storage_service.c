@@ -55,12 +55,26 @@
 
 /* Every reply must fit one IPC message (IPC_MAX_MSG). A whole sms.json or
  * calls.json is returned at once, so the cap is applied when writing:
- *   SMS  entry <= ~310 bytes (body <= 255) x 60  = ~18.6 KB
- *   call entry <=  ~75 bytes            x 200 = ~15 KB
+ *   SMS  entry ~60 bytes + body                  x 60, then REPLY_BYTES_MAX
+ *   call entry <=  ~75 bytes                     x 200 = ~15 KB
  *   calls_recent adds "number" (~108 bytes/entry) x 150 = ~16 KB */
 #define SMS_HISTORY_MAX   60
 #define CALLS_HISTORY_MAX 200
 #define CALLS_RECENT_MAX  150
+
+/* Entry counts alone don't bound the size (an SMS body can be long, and
+ * there is a thread per number), so history and the thread list also drop
+ * their oldest entries until they fit one reply, with room for its envelope. */
+#define REPLY_BYTES_MAX (IPC_MAX_MSG - 1024)
+
+static size_t json_size(cJSON *item)
+{
+	char *text = cJSON_PrintUnformatted(item);
+	size_t n = text ? strlen(text) : 0;
+
+	free(text);
+	return n;
+}
 
 static const char *const SETTINGS_GROUPS[] = {
 	"appearance", "sound", "security", "connectivity", NULL
@@ -408,7 +422,8 @@ static void history_append(int fd, int id, const char *number, const char *file,
 		return;
 	}
 	cJSON_AddItemToArray(arr, entry);
-	while (cJSON_GetArraySize(arr) > cap)
+	while (cJSON_GetArraySize(arr) > cap ||
+	       (cJSON_GetArraySize(arr) > 1 && json_size(arr) > REPLY_BYTES_MAX))
 		cJSON_DeleteItemFromArray(arr, 0);
 	reply_saved(fd, id, save_json(path, arr));
 	cJSON_Delete(arr);
@@ -592,6 +607,8 @@ static void history_sms_threads(int fd, int id, cJSON *params)
 	each_number("sms.json", add_thread, all);
 	while (move_newest(all, sorted, "last_ts"))
 		;
+	while (cJSON_GetArraySize(sorted) > 1 && json_size(sorted) > REPLY_BYTES_MAX)
+		cJSON_DeleteItemFromArray(sorted, cJSON_GetArraySize(sorted) - 1);
 	cJSON_Delete(all);
 	ipc_reply(fd, id, sorted);
 }

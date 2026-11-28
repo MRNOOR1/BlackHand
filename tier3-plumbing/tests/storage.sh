@@ -45,6 +45,13 @@ check "national number saved as E.164"       'ipc history.add_call "{\"number\":
 check "and found again in either form"       'ipc history.calls_list "{\"number\":\"+61400000020\"}" | grep -q missed && ipc history.calls_list "{\"number\":\"0400000020\"}" | grep -q missed'
 check "contact numbers normalised too"       'ipc contacts.save "{\"name\":\"Cat\",\"number\":\"0400000021\"}" && ipc contacts.list | grep -q "+61400000021"'
 
+# Long messages and many threads: every reply must still fit one message.
+long=$(printf '%01000d' 0)
+i=0; while [ $i -lt 40 ]; do ipc history.add_sms "{\"number\":\"+61400000030\",\"direction\":\"in\",\"body\":\"$long\",\"ts\":$((1000+i))}" > /dev/null; i=$((i+1)); done
+check "a thread of long SMS still lists, newest kept" 'ipc history.sms_list "{\"number\":\"+61400000030\"}" | grep -q "\"ts\":1039"'
+i=0; while [ $i -lt 400 ]; do ipc history.add_sms "{\"number\":\"+614100$(printf %05d $i)\",\"direction\":\"in\",\"body\":\"hello there\",\"ts\":$((2000+i))}" > /dev/null; i=$((i+1)); done
+check "400 threads still list, newest first" 'ipc history.sms_threads | grep -q "^{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\[{\"number\":\"+61410000399\""'
+
 printf 'not json' > "$DATA/content/contacts/contacts.json"
 check "corrupt file is an error, not empty" '! ipc contacts.list && ipc contacts.list | grep -q unreadable'
 check "corrupt file is never overwritten" '! ipc contacts.save "{\"name\":\"C\",\"number\":\"+61400000004\"}" && grep -q "not json" "$DATA/content/contacts/contacts.json"'
