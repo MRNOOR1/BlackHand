@@ -1,40 +1,94 @@
 # Tier 3 — Plumbing
 
 **Purpose:** the IPC library every daemon and the UI talk through, and the storage
-daemon that owns persistent data.
+daemon, the only writer of `/data`.
 
 **Builds on:** Tier 1 (the service manager starts storage).
-**Needed by:** Tier 4 (UI reads contacts and settings) and Tier 5 (modem writes
-call/SMS history).
+**Needed by:** Tier 4 (the UI's contacts, settings, PIN and draft) and Tier 5 (the
+modem writes call and SMS history).
 
 ## What's here
 | Item | Role |
 |---|---|
-| `blackhand-ipc/` | `libblackhand-ipc.a`: length-prefixed JSON over Unix sockets, cJSON, country codes / E.164 |
-| `blackhand-storage/` | daemon on `/run/bh-storage.sock`, owns `/data/contacts` and `/data/numbers/<E.164>/` |
-| `services.conf` | starts storage first |
+| `blackhand-ipc/` | `libblackhand-ipc.a`: length-prefixed JSON over Unix sockets, `ipc_reply`, `ipc_call`, cJSON, E.164 numbers. Linked into every daemon; on the device only `bh-ipc` is installed |
+| `bh-ipc` | `bh-ipc storage contacts.list`: one request from the shell, for testing without the UI |
+| `blackhand-storage/` | the storage daemon on `/run/bh-storage.sock` |
+| `services.conf` | starts storage |
+
+## Data layout
+```
+/data/content/contacts/contacts.json      [{name, number}]
+/data/content/numbers/<E.164>/sms.json    that number's SMS
+/data/content/numbers/<E.164>/calls.json  that number's calls
+/data/content/draft.json                  the one unsent SMS
+/data/settings/<group>.json               appearance, sound, security, connectivity
+```
+- History is keyed by number, never by contact. A contact only puts a name on a
+  number, so saving, renaming or deleting one never touches history.
+- Numbers are normalised to E.164 in one place, storage, with the home country
+  (`connectivity.country_iso`), so `0412 345 678` and `+61412345678` are one
+  history and one contact. Without a home country, national numbers are kept as
+  written.
+
+The full method list is at the top of `storage_service.c`.
 
 ## Contracts
-- **IPC:** one I/O timeout and a hard message-size ceiling. A partial or oversize
-  frame shuts the stream down, so the caller must reconnect. Servers accept with
-  2 s I/O timeouts.
-- **Storage:** writes are atomic (tmp + fsync + rename + fsync dir), dirs 0700,
-  files 0600. A present-but-unparseable file is an error, never silently "empty".
-  History is capped. A 256 KiB reserve is released on ENOSPC.
+- **IPC:** one message is at most 32 KB. Every client socket times out after 20 s;
+  daemons answer each request with bounded work. A broken frame closes the stream.
+  `ipc_call` is safe to call from several threads at once.
+- **Storage:** every write is atomic (tmp, fsync, rename, fsync dir). `/data` and
+  everything in it is owner-only (0700 directories, 0600 files). A file that exists
+  but doesn't parse is an error, never "empty", and is never overwritten. Each
+  number keeps its newest 60 SMS and 200 calls, and history and the thread list
+  drop their oldest entries until they fit one reply. 256 KB is held back so
+  history can still be written when `/data` is full. `storage.wipe` erases
+  everything, corrupt files included.
 
 ## Tests
-- Host: `make test TIER=3` covers the IPC round trip, oversize and partial frames,
-  cJSON, country codes, an incomplete frame invalidating the connection, and
-  storage wipe, collision and atomic renumber.
-- Device: `make device-test TIER=3 HOST=<ip>` checks that storage is running, the
-  socket exists, `/data` is private, and storage restarts after a kill.
-- **Gate:** contacts survive a reboot. This needs a client; the UI provides one
-  in Tier 4.
+### Host: `make test TIER=3`
+- `test_blackhand.c`: cJSON, country codes and E.164 (47 checks).
+- `test_ipc_failure.c`: an incomplete frame invalidates the connection.
+- `test_ipc_transport.c`, over real sockets with a 1 s timeout: round trip, empty
+  and boundary sizes, a peer that sends in chunks, EINTR, a peer that hangs up
+  mid-message, send, connect and request timeouts, an oversized reply, and
+  `ipc_call`/`ipc_reply` from two threads at once, an error reply and no server.
+- `storage.sh`: the real daemon, driven by the real `bh-ipc`:
+  - contacts: save, rename and renumber, one contact per number
+  - SMS in and out, calls, a bad number refused
+  - the draft: saved, kept, cleared
+  - settings by group; an unknown group refused
+  - `/data` and every file owner-only, starting from a 0755 `/data` as in the image
+  - everything survives a restart: contacts, unread count, mark read, recent calls
+  - E.164: a national number is filed under `+61...` and found in either form
+  - 40 SMS of 1000 characters still list; 400 threads still list, newest first
+  - a corrupt file is an error and is never overwritten
+  - a wipe removes everything
+
+### Device: `make device-test TIER=3 HOST=<ip>`
+Runs tiers 1 and 2 first, then:
+| Check | Pass |
+|---|---|
+| blackhand-storage running | `pidof blackhand-storage` |
+| storage answers | `bh-ipc storage ping` replies `pong` |
+| /data is private to root | nothing under `/data` has group or other bits |
+| a setting round-trips | `connectivity.device_test` set, then read back |
+| storage restarted after kill | a new PID within 5 s |
+| setting survived the restart | still read back |
+
+The round trip leaves a `device_test` key in `connectivity.json`; nothing else is
+touched.
+
+### By hand
+| Check | How | Pass |
+|---|---|---|
+| Contacts survive a reboot | `ssh root@<ip> bh-ipc storage contacts.save '{"name":"Test","number":"+61400000000"}'`, then `ssh root@<ip> reboot`, then `ssh root@<ip> bh-ipc storage contacts.list` | `Test` is still listed |
 
 ## Known issues
-- There's no command-line IPC client on the device, so storage can't be exercised
-  without the UI. A tiny `bh-ipc` tool would make this tier testable on its own.
-- `send_result`/`param_string` helpers are copied into each daemon's dispatch code
-  instead of living in the library.
-- A continuously active client can monopolise a single-threaded server.
-- White Wipe is a logical delete, not a secure erase.
+- Not yet verified on the device.
+- Storage serves one client at a time; each request is small and bounded.
+- A contact has one number, and the whole contact list is one reply: about 400
+  contacts fit.
+- The wipe is a logical delete, not a secure erase.
+- `ipc_dispatch.h` is still installed for the tier 5 daemons; it goes with tier 5.
+- The tier 4 UI on this branch still calls `settings.get {key}`, `contacts.clear`
+  and `history.clear`, which storage no longer has. Tier 4 is rebuilt next.
