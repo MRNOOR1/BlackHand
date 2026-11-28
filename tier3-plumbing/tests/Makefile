@@ -1,28 +1,34 @@
-# Tier 3 host tests: IPC framing, cJSON, country codes, storage.
-# Never touches a real /data.
+# Tier 3 host tests. Never touches a real /data or /run.
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -O2
 IPC = ../blackhand-ipc/src
-CPPFLAGS += -I$(IPC)
-BUILD_DIR = build
-BINS = $(addprefix $(BUILD_DIR)/,core.bin ipc-failure.bin ipc-transport.bin storage.bin)
+LIB = $(IPC)/ipc.c $(IPC)/country_codes.c $(IPC)/cJSON.c
+STORE = $(abspath build/storage)
 
 .PHONY: check clean
-check: $(BINS)
-	@set -e; for t in $(BINS); do "$$t"; done
+check: build/core.bin build/ipc-failure.bin build/ipc-transport.bin $(STORE)/storage $(STORE)/bh-ipc
+	build/core.bin
+	build/ipc-failure.bin
+	build/ipc-transport.bin
+	sh storage.sh $(STORE)
 
-$(BUILD_DIR):
-	mkdir -p $@
-$(BUILD_DIR)/core.bin: test_blackhand.c $(IPC)/ipc.c $(IPC)/country_codes.c $(IPC)/cJSON.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
-$(BUILD_DIR)/ipc-failure.bin: test_ipc_failure.c $(IPC)/ipc.c $(IPC)/cJSON.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
+build/core.bin: test_blackhand.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(IPC) $^ -o $@
+build/ipc-failure.bin: test_ipc_failure.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(IPC) $^ -o $@
 # A 1 s timeout, so the timeout cases take seconds, not minutes.
-$(BUILD_DIR)/ipc-transport.bin: test_ipc_transport.c $(IPC)/ipc.c $(IPC)/cJSON.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -DIPC_TIMEOUT_SEC=1 $^ -o $@ -lpthread
-# test_storage_wipe.c #includes storage_service.c to reach its static functions.
-$(BUILD_DIR)/storage.bin: test_storage_wipe.c $(IPC)/ipc.c $(IPC)/cJSON.c ../blackhand-storage/src/storage_service.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) test_storage_wipe.c $(IPC)/ipc.c $(IPC)/cJSON.c -o $@
+build/ipc-transport.bin: test_ipc_transport.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(IPC) -DIPC_TIMEOUT_SEC=1 $^ -o $@ -lpthread
+# The real daemon and bh-ipc, with their data and socket in build/storage.
+$(STORE)/storage: ../blackhand-storage/src/storage_service.c $(LIB)
+	mkdir -p $(STORE)
+	$(CC) $(CFLAGS) -I$(IPC) -DDATA_DIR='"$(STORE)/data"' -DIPC_RUN_DIR='"$(STORE)"' $^ -o $@
+$(STORE)/bh-ipc: $(IPC)/bh_ipc.c $(LIB)
+	mkdir -p $(STORE)
+	$(CC) $(CFLAGS) -I$(IPC) -DIPC_RUN_DIR='"$(STORE)"' $^ -o $@
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf build
