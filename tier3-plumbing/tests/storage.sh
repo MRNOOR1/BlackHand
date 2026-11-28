@@ -5,6 +5,7 @@ D="$1"
 SOCK="$D/bh-storage.sock"
 DATA="$D/data"
 rm -rf "$DATA" "$SOCK"
+mkdir -m 755 "$DATA"   # as the image creates it
 fail=0
 check() { if eval "$2" > /dev/null 2>&1; then echo "  ok   $1"; else echo "  FAIL $1"; fail=1; fi; }
 ipc() { "$D/bh-ipc" storage "$@"; }
