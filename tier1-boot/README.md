@@ -26,7 +26,8 @@ CM4 Lite (SD boot) on the BlackHand carrier.
    (it gives up after 6 deaths in a minute).
 5. `blackhand-svc-mgr` starts `/etc/blackhand/services.conf` in order and restarts
    each service that exits, with a backoff of 0, 1, 2, 4, 8, 16, then 30 s.
-   Tier 1's services: `wpa_supplicant`, `udhcpc`, `dropbear`.
+   Tier 1's services: `wpa_supplicant`, `udhcpc`, `ntpd` (the clock; there is no
+   RTC), `dropbear`.
 
 ## Getting in
 1. Before building, create `tier1-boot/wifi.env` (gitignored):
@@ -51,8 +52,8 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 - Host: `make test TIER=1` checks the restart policy, and runs the real service
   manager against a crashing, a steady and a missing service.
 - Device: `make device-test TIER=1 HOST=<ip>` checks PID 1, the service manager,
-  mounts, logs on the SD card, the build stamp, Wi-Fi, dropbear with keys only,
-  the host key, and that a killed service is restarted.
+  mounts, logs on the SD card, the build stamp, Wi-Fi, the clock, dropbear with
+  keys only, the host key, and that a killed service is restarted.
 - **Gate (by hand):**
   1. `kill $(pidof blackhand-svc-mgr)`. SSH drops; within 60 s you can log in
      again and `pidof blackhand-svc-mgr` shows a new PID.
