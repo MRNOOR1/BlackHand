@@ -39,14 +39,35 @@ For the NV3030B fallback panel, set `BLACKHAND_PANEL_SEQUENCE` to
 `panel-nv3030b.txt` (see `blackhand-panel.mk`).
 
 ## Tests
-- Device: `make device-test TIER=2 HOST=<ip>` checks that fb0 is bound and 240 px
-  wide, the `bh` session exists, and tty1 is attached.
-- **Gate (by eye):** `fbfill cycle` fills the whole panel with each colour, and the
-  build stamp shows on the panel. `bh-session` over SSH shows the same screen.
+### Host: `make test TIER=2`
+- Both panel sequences (`panel.txt`, `panel-nv3030b.txt`) turn into blobs, and
+  `mkpanelbin.py` re-parses its own output. A broken sequence fails here, not in
+  the kernel build.
+
+### Device: `make device-test TIER=2 HOST=<ip>`
+Runs tier 1's checks first, then:
+| Check | Pass |
+|---|---|
+| panel driver bound (fb0) | `/sys/class/graphics/fb0` exists |
+| fb0 is 240 pixels wide | `virtual_size` starts `240,` |
+| tmux session bh exists | `tmux -S /run/blackhand.sock has-session -t =bh` |
+| tty1 client attached | `list-clients` shows tty1 |
+
+It also prints fb0's size and tty1's grid (expect `240,280` and `17 30`).
+
+### By eye
+| Check | How | Pass |
+|---|---|---|
+| Panel fills | `ssh root@<ip> fbfill cycle` | red, green, blue, white, black each fill the whole panel |
+| Session on the panel | look at the panel after boot | the build stamp (`tier=2`, `commit=`) |
+| Same session over SSH | `ssh -t root@<ip> bh-session` | the same screen; detach with Ctrl-b d |
+| tmux server comes back | `ssh root@<ip> tmux -S /run/blackhand.sock kill-server` | the build stamp is back on the panel within a few seconds |
 
 ## Known issues
 - The fbdev exposes XRGB8888 (32 bpp, stride 960) even though RGB565 goes over the
   wire. Never hardcode framebuffer sizes.
 - The panel has rounded corners (radius ≈ 28 px). The UI keeps the outer rows as
   background only.
+- Buildroot 2024.02 ships tmux 3.3a. notcurses (the tier 4 UI) hangs under tmux
+  3.4, so don't upgrade tmux without checking.
 - Touch (CST816D on I2C1) has no driver. That's parked above Tier 5.

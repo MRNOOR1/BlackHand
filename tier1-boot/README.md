@@ -49,19 +49,43 @@ CM4 Lite (SD boot) on the BlackHand carrier.
 Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 
 ## Tests
-- Host: `make test TIER=1` checks the restart policy, and runs the real service
-  manager against a crashing, a steady and a missing service.
-- Device: `make device-test TIER=1 HOST=<ip>` checks PID 1, the service manager,
-  mounts, logs on the SD card, the build stamp, Wi-Fi, the clock, dropbear with
-  keys only, the host key, and that a killed service is restarted.
-- **Gate (by hand):**
-  1. `kill $(pidof blackhand-svc-mgr)`. SSH drops; within 60 s you can log in
-     again and `pidof blackhand-svc-mgr` shows a new PID.
-  2. `reboot`. The device comes back with SSH and the same host key.
-  3. After a fresh flash the host key is different.
+### Host: `make test TIER=1`
+- Restart policy (`selftest.c`): backoff 0, 1, 2, 4, 8, 16, then 30 s; init gives
+  up after 6 deaths in a minute and forgets them after the minute.
+- The real service manager (`svc-mgr.sh`), against a crashing, a steady and a
+  missing service:
+  - a crashing service is restarted with backoff, and its exit reason is logged
+  - a steady service is started once, with its arguments
+  - a missing program's failure is in its own log, and it is not restarted
+
+### Device: `make device-test TIER=1 HOST=<ip>`
+| Check | Pass |
+|---|---|
+| PID 1 is blackhand-init | `/proc/1/comm` |
+| service manager running | `pidof blackhand-svc-mgr` |
+| root filesystem is read-write | `/` mounted `rw` |
+| `/boot` mounted (vfat) | in `/proc/mounts` |
+| `/var/log` is on the SD card | not a tmpfs, not a link |
+| boot log reached ready | `Black Hand OS ready` in `last-boot.log` |
+| kernel log is being written | `init: rcS done` in `dmesg.log` |
+| build stamp present | `tier=` in `/etc/blackhand/build-id` |
+| wlan0 has an IPv4 address | `ip -4 addr show wlan0` |
+| dropbear runs with keys only | `-s` on its command line |
+| clock set from the network | the year is after 2025 |
+| host key is on the SD card | `/etc/dropbear/dropbear_ed25519_host_key` |
+| a killed service is restarted | `udhcpc` is back with a new PID within 5 s |
+
+### By hand
+| Check | How | Pass |
+|---|---|---|
+| Service manager restarts | `ssh root@<ip> 'kill $(pidof blackhand-svc-mgr)'`, then `ssh root@<ip> pidof blackhand-svc-mgr` | back within 60 s, new PID |
+| Reboot | `ssh root@<ip> reboot`, wait a minute, `ssh root@<ip> uptime` | no host-key warning, up 1-2 min |
+| Fresh flash | flash again, `ssh root@<ip>` | a new host key (warning expected) |
+
+Passed on the device 2026-11-28 at `304cc19`, tagged `tier1-pass`: 13/13, the
+service manager back in ~40 s, the reboot kept the host key.
 
 ## Known issues
-- Not yet verified on the device.
 - No liveness watchdog: a hung service (as opposed to one that exits) is not restarted.
 - If the service manager dies, init kills its services before restarting them, so
   Wi-Fi reconnects and SSH is back after about 30 s (measured on the device).

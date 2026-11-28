@@ -33,9 +33,23 @@ output directory per tier, so a rebuild is incremental. To force a clean build o
 one tier, run `make shell` and then `rm -rf /work/cache/output-tierN`.
 
 ## Tests
-- `make test TIER=0`: every tier has a README and tests, no option is owned by two
-  tiers, no two start-up scripts share a number, and every script parses.
-- **Gate:** `make image TIER=1` succeeds from a clean cache.
+### Host: `make test TIER=0` (`tests/check.sh`)
+- Every tier folder has a `README.md` and a `tests/`.
+- No two tier folders share a number.
+- No Buildroot or kernel option is set by two tiers.
+- No two start-up scripts share a number.
+- Every shell and bash script parses.
+
+### Gate (approved 2026-11-15)
+| # | Check | How | Pass |
+|---|---|---|---|
+| 1 | Repo structure | `make test TIER=0` | `PASS: tier0 structure and script syntax` |
+| 2 | Every tier's host tests run | `make test TIER=5` | no tier fails |
+| 3 | Builds from an empty cache | `make shell`, `rm -rf /work/cache/output-tier1`, then `make image TIER=1` | `output/tier1-sdcard.img` written |
+| 4 | Kconfig drops nothing | part of every `make image` | no `dropped by Kconfig` line |
+| 5 | Build stamp | `cat /etc/blackhand/build-id` in the image | `tier=`, `commit=`, `built=` |
+| 6 | Builds repeat | build the same commit twice, compare the package lists | identical |
+| 7 | The guards fail when they should | add an unknown option and a duplicate option on purpose, then revert | `make image` and `make test` both stop |
 
 ## Known issues
 - The Buildroot pin is a tag, not a hash. That's good enough unless upstream re-tags.
