@@ -1,9 +1,4 @@
-/*
- * ipc.c — BlackHand IPC library implementation.
- *
- * Implements server setup, client connect, one-shot request, and the
- * length-prefixed send/recv transport used by every service.
- */
+/* ipc.c: see ipc.h. */
 
 #include <stdio.h>
 #include <string.h>
@@ -13,16 +8,11 @@
 #include <sys/un.h>
 #include <arpa/inet.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/time.h>
 #include "ipc.h"
 
-/* ── Internal helpers ────────────────────────────────────────────────────
- *
- * send_all / recv_all loop until every byte is sent or received.
- * Plain send() / recv() are allowed to transfer fewer bytes than requested
- * (partial I/O). The loop retries until done, and handles EINTR (signal
- * interrupting a syscall) by simply retrying.
- */
+/* send()/recv() may move fewer bytes than asked; loop until all are done. */
 
 static int send_all(int fd, const void *buf, size_t len)
 {
@@ -62,21 +52,9 @@ static int recv_all(int fd, void *buf, size_t len)
     return 0;
 }
 
-/*
- * set_timeouts — bound every blocking operation on a client fd.
- *
- * Must be called BEFORE connect(). On Linux, AF_UNIX connect() waits on the
- * peer's accept backlog using SO_SNDTIMEO (unix_wait_for_peer), so setting it
- * here also bounds connect() against a server that is listening but wedged
- * and never calling accept(). SO_RCVTIMEO bounds recv, SO_SNDTIMEO also
- * bounds send once the socket buffers fill because the peer stopped reading.
- *
- * A send that moved some bytes before timing out returns that partial count,
- * so send_all restarts the clock and keeps going — that is what lets a slow
- * but healthy peer finish. Against a peer that has stopped reading entirely
- * the measured worst case is ~2x IPC_TIMEOUT_SEC (one partial write, then one
- * with no progress at all). Bounded, not unbounded.
- */
+/* Set before connect(): on Linux an AF_UNIX connect() to a server that is
+ * not accepting waits using SO_SNDTIMEO, so this bounds connect() as well
+ * as send and receive. */
 static void set_timeouts(int fd)
 {
     struct timeval tv = { .tv_sec = IPC_TIMEOUT_SEC, .tv_usec = 0 };
@@ -166,8 +144,6 @@ int ipc_request(const char *path, const char *json, char *buf, size_t buf_size)
 {
     if (!path || !json || !buf || buf_size == 0) return IPC_ERR_INVALID_ARG;
 
-    /* ipc_client_connect already bounds connect, send and recv by
-     * IPC_TIMEOUT_SEC, so no call below can block forever. */
     int fd = ipc_client_connect(path);
     if (fd < 0) return fd;
 
@@ -185,6 +161,73 @@ int ipc_request(const char *path, const char *json, char *buf, size_t buf_size)
     if (e == EMSGSIZE)                           return IPC_ERR_TOO_LARGE;
     if (e == EAGAIN || e == EWOULDBLOCK)         return IPC_ERR_TIMEOUT;
     return IPC_ERR_RECV;
+}
+
+/* "storage" -> /run/bh-storage.sock; a path is used as it is. */
+static void socket_path(const char *service, char *out, size_t size)
+{
+    if (service[0] == '/') snprintf(out, size, "%s", service);
+    else snprintf(out, size, IPC_RUN_DIR "/bh-%s.sock", service);
+}
+
+cJSON *ipc_call(const char *service, const char *method, cJSON *params, int *error)
+{
+    /* On the heap, not static: daemons call this from several threads. */
+    char *reply = malloc(IPC_MAX_MSG);
+    char path[108];
+    int rc = IPC_ERR_INVALID_ARG;
+    cJSON *req = cJSON_CreateObject(), *resp = NULL, *result = NULL;
+    char *json;
+
+    cJSON_AddStringToObject(req, "jsonrpc", "2.0");
+    cJSON_AddNumberToObject(req, "id", 1);
+    cJSON_AddStringToObject(req, "method", method ? method : "");
+    if (params) cJSON_AddItemToObject(req, "params", params);
+    json = cJSON_PrintUnformatted(req);
+    cJSON_Delete(req);
+    if (service && method && json && reply) {
+        socket_path(service, path, sizeof(path));
+        rc = ipc_request(path, json, reply, IPC_MAX_MSG);
+    }
+    free(json);
+    if (rc == IPC_OK) {
+        resp = cJSON_Parse(reply);
+        result = cJSON_DetachItemFromObject(resp, "result");
+        rc = result ? IPC_OK : resp ? IPC_ERR_REMOTE : IPC_ERR_RECV;
+        cJSON_Delete(resp);
+    }
+    free(reply);
+    if (error) *error = rc;
+    return result;
+}
+
+/* ── Replies (server side) ───────────────────────────────────────────────*/
+
+static void reply(int fd, int id, const char *key, cJSON *value)
+{
+    cJSON *res = cJSON_CreateObject();
+    char *json;
+
+    cJSON_AddStringToObject(res, "jsonrpc", "2.0");
+    cJSON_AddNumberToObject(res, "id", id);
+    cJSON_AddItemToObject(res, key, value ? value : cJSON_CreateNull());
+    json = cJSON_PrintUnformatted(res);
+    cJSON_Delete(res);
+    if (json && strlen(json) >= IPC_MAX_MSG) {
+        fprintf(stderr, "ipc: reply of %zu bytes is over the limit\n", strlen(json));
+        free(json);
+        json = NULL;
+        send_msg(fd, "{\"jsonrpc\":\"2.0\",\"error\":\"reply too large\"}");
+    }
+    if (json) send_msg(fd, json);
+    free(json);
+}
+
+void ipc_reply(int fd, int id, cJSON *result) { reply(fd, id, "result", result); }
+
+void ipc_reply_error(int fd, int id, const char *message)
+{
+    reply(fd, id, "error", cJSON_CreateString(message));
 }
 
 /* ── Transport ───────────────────────────────────────────────────────────*/
@@ -208,9 +251,7 @@ int recv_msg(int fd, char *buffer, int buffer_size)
 
     uint32_t len = ntohl(net_len);
 
-    /* The caller's buffer is the protocol ceiling. Say so out loud: this
-     * failure is data-dependent and otherwise looks like a dropped
-     * connection. See the SIZE CEILING note in ipc.h. */
+    /* Said out loud: otherwise this looks like a dropped connection. */
     if (len >= (uint32_t)buffer_size) {
         fprintf(stderr,
                 "ipc: message too large - %u bytes, buffer holds %d "
