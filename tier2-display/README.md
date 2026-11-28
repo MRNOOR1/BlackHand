@@ -51,11 +51,13 @@ Runs tier 1's checks first, then:
 | Check | Pass |
 |---|---|
 | panel driver bound (fb0) | `/sys/class/graphics/fb0` exists |
-| fb0 is 240 pixels wide | `virtual_size` starts `240,` |
+| fb0 is 240x280 | `virtual_size` is `240,280` |
+| tty1 text grid is 30x17 | `stty -F /dev/tty1 size` is `17 30` (8x16 font) |
 | tmux session bh exists | `tmux -S /run/blackhand.sock has-session -t =bh` |
 | tty1 client attached | `list-clients` shows tty1 |
+| tmux server comes back | after `kill-server`, `bh` and the tty1 client are back within 10 s |
 
-It also prints fb0's size and tty1's grid (expect `240,280` and `17 30`).
+The last check restarts whatever runs in the session (from tier 4 on, the UI).
 
 ### By eye
 | Check | How | Pass |
@@ -63,7 +65,6 @@ It also prints fb0's size and tty1's grid (expect `240,280` and `17 30`).
 | Panel fills | `ssh root@<ip> fbfill cycle` | red, green, blue, white, black each fill the whole panel |
 | Session on the panel | look at the panel after boot | the build stamp (`tier=2`, `commit=`) |
 | Same session over SSH | `ssh -t root@<ip> bh-session` | the same screen; detach with Ctrl-b d |
-| tmux server comes back | `ssh root@<ip> tmux -S /run/blackhand.sock kill-server` | the build stamp is back on the panel within a few seconds |
 
 ## Known issues
 - The fbdev exposes XRGB8888 (32 bpp, stride 960) even though RGB565 goes over the
