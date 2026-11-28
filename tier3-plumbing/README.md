@@ -89,6 +89,9 @@ which would strip its quotes.
 
 Passed on the device 2026-11-28 with the image from `48972f1`: 13/13, 6/6 and
 6/6, and a contact saved at 11:25:12 was still listed after a reboot at 11:27:06.
+Again with `f58d4fa` (`bh-ipc -`, the clock check's wait): 13/13, 6/6 and 6/6 run
+35 s after boot, and a contact saved through `bh-ipc -` at 12:55:38 was still
+listed after a reboot at 12:55:46.
 
 ## Known issues
 - Storage serves one client at a time; each request is small and bounded.
