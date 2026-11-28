@@ -15,7 +15,7 @@ both the panel (tty1) and SSH.
 | `S30-display` | logs fb geometry, paints the strip below the text grid, disables blanking |
 | `services.conf` | `tty1`: `bh-session --tty1`, the panel's view of the session, restarted if it exits. It first detaches any tty1 client left by a service manager that died |
 | `bh-session` | the one definition of the session (30×17). Below Tier 4 it shows the build stamp |
-| `fbfill` | fills or patterns the framebuffer, for checking the panel by eye |
+| `fbfill` | fills the whole framebuffer with one colour, for checking the panel by eye |
 
 ## Panel wiring (dev, header-wired to SPI0)
 | Pad | BCM | Pi pin |
@@ -43,6 +43,8 @@ For the NV3030B fallback panel, set `BLACKHAND_PANEL_SEQUENCE` to
 - Both panel sequences (`panel.txt`, `panel-nv3030b.txt`) turn into blobs, and
   `mkpanelbin.py` re-parses its own output. A broken sequence fails here, not in
   the kernel build.
+- `fbfill` fills a fake 240×280 XRGB8888 framebuffer (stride 960) to the last
+  byte, in B G R X order, and rejects an unknown colour.
 
 ### Device: `make device-test TIER=2 HOST=<ip>`
 Runs tier 1's checks first, then:
