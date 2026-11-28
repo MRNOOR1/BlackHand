@@ -1,21 +1,8 @@
 /*
- * ipc_selftest.c — self-test for the IPC transport. NOT part of the library.
- *
- * Deliberately absent from Makefile SRCS: it must never end up in
- * libblackhand-ipc.a or on the target. It exists so the transport can be
- * exercised on a host over real AF_UNIX sockets, which is the strongest
- * verification available for this package (no hardware involved).
- *
- * Run it (from blackhand-external/, gcc only, no libraries, no framework):
- *
- *   gcc -Wall -Wextra -DIPC_TIMEOUT_SEC=1 \
- *       -I package/blackhand-ipc/src \
- *       package/blackhand-ipc/src/ipc.c \
- *       package/blackhand-ipc/src/ipc_selftest.c -o /tmp/ipc_selftest \
- *   && /tmp/ipc_selftest
- *
- * IPC_TIMEOUT_SEC is shortened to 1s only so the timeout cases finish in
- * seconds instead of minutes. Everything else runs against the real code.
+ * IPC transport over real AF_UNIX sockets: round trip, empty and boundary
+ * sizes, a peer that sends in chunks, EINTR, truncated frames, send,
+ * connect and request timeouts, and an oversized reply.
+ * Built with -DIPC_TIMEOUT_SEC=1 (tests/Makefile) so the timeouts are quick.
  */
 
 #include "ipc.h"
@@ -42,6 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <pthread.h>
 #include <stdint.h>
 
 #include "ipc.h"
@@ -412,6 +400,70 @@ static void test_connect_timeout(void)
     unlink(SOCK_PATH);
 }
 
+/* ── ipc_call / ipc_reply, from two threads at once ────────────────────── */
+#define CALLS 200
+
+/* Echoes params.n back; method "fail" gets an error reply. */
+static void echo_server(int fd, int connections)
+{
+    for (int i = 0; i < connections; i++) {
+        int c = accept(fd, NULL, NULL);
+        char in[4096];
+        if (c < 0) continue;
+        if (recv_msg(c, in, sizeof(in)) >= 0) {
+            cJSON *req = cJSON_Parse(in);
+            int id = cJSON_GetObjectItem(req, "id")->valueint;
+            const char *m = cJSON_GetObjectItem(req, "method")->valuestring;
+            cJSON *n = cJSON_GetObjectItem(cJSON_GetObjectItem(req, "params"), "n");
+            if (!strcmp(m, "fail")) ipc_reply_error(c, id, "no");
+            else ipc_reply(c, id, cJSON_CreateNumber(n ? n->valueint : -1));
+            cJSON_Delete(req);
+        }
+        close(c);
+    }
+}
+
+static void *caller(void *arg)
+{
+    long base = (long)arg, wrong = 0;
+    for (int i = 0; i < CALLS; i++) {
+        cJSON *params = cJSON_CreateObject();
+        int err;
+        cJSON_AddNumberToObject(params, "n", base + i);
+        cJSON *r = ipc_call(SOCK_PATH, "echo", params, &err);
+        if (err != IPC_OK || !cJSON_IsNumber(r) || r->valueint != base + i) wrong++;
+        cJSON_Delete(r);
+    }
+    return (void *)wrong;
+}
+
+static void test_ipc_call(void)
+{
+    printf("ipc_call and ipc_reply, two threads at once\n");
+    int fd = ipc_server_listen(SOCK_PATH);
+    assert(fd >= 0);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) { echo_server(fd, 2 * CALLS + 1); close(fd); _exit(0); }
+    close(fd);
+
+    pthread_t a, b;
+    void *wa, *wb;
+    pthread_create(&a, NULL, caller, (void *)1000L);
+    pthread_create(&b, NULL, caller, (void *)5000L);
+    pthread_join(a, &wa);
+    pthread_join(b, &wb);
+    CHECK(wa == NULL && wb == NULL);  /* every reply was the caller's own */
+
+    int err;
+    cJSON *r = ipc_call(SOCK_PATH, "fail", NULL, &err);
+    CHECK(r == NULL && err == IPC_ERR_REMOTE);
+    waitpid(pid, NULL, 0);
+    unlink(SOCK_PATH);
+    r = ipc_call(SOCK_PATH, "echo", NULL, &err);
+    CHECK(r == NULL && err == IPC_ERR_CONNECT);
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -429,6 +481,7 @@ int main(void)
     test_ipc_request_timeout();
     test_ipc_request_too_large();
     test_connect_timeout();
+    test_ipc_call();
 
     printf(failures ? "\n%d CHECK(S) FAILED\n" : "\nALL CHECKS PASSED\n", failures);
     return failures ? 1 : 0;
