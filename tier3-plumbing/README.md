@@ -81,7 +81,10 @@ touched.
 ### By hand
 | Check | How | Pass |
 |---|---|---|
-| Contacts survive a reboot | `ssh root@<ip> bh-ipc storage contacts.save '{"name":"Test","number":"+61400000000"}'`, then `ssh root@<ip> reboot`, then `ssh root@<ip> bh-ipc storage contacts.list` | `Test` is still listed |
+| Contacts survive a reboot | `ssh root@<ip> "bh-ipc storage contacts.save '{\"name\":\"Test\",\"number\":\"+61400000000\"}'"`, then `ssh root@<ip> reboot`, then `ssh root@<ip> bh-ipc storage contacts.list` | `Test` is still listed |
+
+ssh hands the command to the device's shell, which strips one more layer of
+quotes, so the JSON is wrapped twice.
 
 ## Known issues
 - Not yet verified on the device.
