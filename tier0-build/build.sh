@@ -88,6 +88,9 @@ done < <(grep -h '^BR2_' "${TIERS[@]/%//buildroot.fragment}" 2>/dev/null)
 rm -rf "$OUT/target"
 find "$OUT/build" -name .stamp_target_installed -delete 2>/dev/null || true
 rm -f "$OUT"/build/host-gcc-final-*/.stamp_host_installed
+# Our own packages are always rebuilt from the tree (seconds): Buildroot
+# never rebuilds a local package when its source changed.
+rm -rf "$OUT"/build/blackhand-*
 
 make -C "$BR" O="$OUT"
 
