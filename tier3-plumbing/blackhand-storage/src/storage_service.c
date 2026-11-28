@@ -217,6 +217,7 @@ static int empty_dir(const char *dir)
 static void make_dirs(void)
 {
 	mkdir(DATA_DIR, 0700);
+	chmod(DATA_DIR, 0700); /* the image creates /data 0755 */
 	mkdir(CONTENT_DIR, 0700);
 	mkdir(CONTACTS_DIR, 0700);
 	mkdir(NUMBERS_DIR, 0700);
