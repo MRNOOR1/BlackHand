@@ -86,8 +86,10 @@ touched.
 ssh hands the command to the device's shell, which strips one more layer of
 quotes, so the JSON is wrapped twice.
 
+Passed on the device 2026-11-28 with the image from `48972f1`: 13/13, 6/6 and
+6/6, and a contact saved at 11:25:12 was still listed after a reboot at 11:27:06.
+
 ## Known issues
-- Not yet verified on the device.
 - Storage serves one client at a time; each request is small and bounded.
 - A contact has one number, and the whole contact list is one reply: about 400
   contacts fit.
