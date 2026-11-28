@@ -10,7 +10,8 @@ if [ "$1" = "--tty1" ]; then
     # A client left behind by a service manager that died (it runs in its own
     # session, so init's clean-up misses it) would fight this one for the keys.
     tmux -S "$SOCK" detach-client -t /dev/tty1 2>/dev/null
-    exec < /dev/tty1 > /dev/tty1 2>&1
+    # stderr stays on the service log, so a failure is in tty1.log.
+    exec < /dev/tty1 > /dev/tty1
     exec setsid -c "$0"
 fi
 
