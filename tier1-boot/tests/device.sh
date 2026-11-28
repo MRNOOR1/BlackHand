@@ -15,6 +15,8 @@ check "kernel log is being written"      grep -q "init: rcS done" $log/dmesg.log
 check "build stamp present"              grep -q "^tier=" /etc/blackhand/build-id
 check "wlan0 has an IPv4 address"        sh -c 'ip -4 addr show wlan0 | grep -q inet'
 check "dropbear runs with keys only"     sh -c 'tr "\0" " " < /proc/$(pidof -s dropbear)/cmdline | grep -q " -s"'
+# ntpd sets the clock once Wi-Fi and DNS are up, up to a minute after boot.
+n=0; while [ "$(date +%Y)" -le 2025 ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done
 check "clock set from the network"      [ "$(date +%Y)" -gt 2025 ]
 check "host key is on the SD card"       [ -s /etc/dropbear/dropbear_ed25519_host_key ]
 

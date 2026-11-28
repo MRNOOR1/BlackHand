@@ -71,7 +71,7 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 | build stamp present | `tier=` in `/etc/blackhand/build-id` |
 | wlan0 has an IPv4 address | `ip -4 addr show wlan0` |
 | dropbear runs with keys only | `-s` on its command line |
-| clock set from the network | the year is after 2025 |
+| clock set from the network | the year is after 2025, within 60 s (ntpd needs Wi-Fi and DNS first) |
 | host key is on the SD card | `/etc/dropbear/dropbear_ed25519_host_key` |
 | a killed service is restarted | `udhcpc` is back with a new PID within 5 s |
 
