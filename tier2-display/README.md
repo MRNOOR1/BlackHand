@@ -66,6 +66,8 @@ The last check restarts whatever runs in the session (from tier 4 on, the UI).
 | Session on the panel | look at the panel after boot | the build stamp (`tier=2`, `commit=`) |
 | Same session over SSH | `ssh -t root@<ip> bh-session` | the same screen; detach with Ctrl-b d |
 
+Passed on the device 2026-11-28 at `432b0b0`: 13/13 and 6/6, and all three by eye.
+
 ## Known issues
 - The fbdev exposes XRGB8888 (32 bpp, stride 960) even though RGB565 goes over the
   wire. Never hardcode framebuffer sizes.
