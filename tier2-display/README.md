@@ -3,7 +3,7 @@
 **Purpose:** light the SPI panel and run the tmux session `bh` that hosts the UI on
 both the panel (tty1) and SSH.
 
-**Builds on:** Tier 1 (kernel, PID 1 keeps tty1 attached, rcS runs `S30`/`S90`).
+**Builds on:** Tier 1 (kernel, rcS runs `S30-display`, the service manager runs the tty1 client).
 **Needed by:** Tier 4. The UI runs inside the `bh` session.
 
 ## What's here
@@ -13,7 +13,7 @@ both the panel (tty1) and SSH.
 | `linux.fragment` | SPI, DRM `panel-mipi-dbi`, fbdev console, gpio backlight, 8x16 font |
 | `config.txt` | `mipi-dbi-spi` overlay: 240×280, write-only, 8 MHz |
 | `S30-display` | logs fb geometry, paints the strip below the text grid, disables blanking |
-| `S90-session` | `bh-session --detached` creates the `bh` session |
+| `services.conf` | `tty1`: `bh-session --tty1`, the panel's view of the session, restarted if it exits. It first detaches any tty1 client left by a service manager that died |
 | `bh-session` | the one definition of the session (30×17). Below Tier 4 it shows the build stamp |
 | `fbfill` | fills or patterns the framebuffer, for checking the panel by eye |
 
@@ -49,5 +49,4 @@ For the NV3030B fallback panel, set `BLACKHAND_PANEL_SEQUENCE` to
   wire. Never hardcode framebuffer sizes.
 - The panel has rounded corners (radius ≈ 28 px). The UI keeps the outer rows as
   background only.
-- Nothing restarts the tmux server if it dies. The tty1 respawn recreates it.
 - Touch (CST816D on I2C1) has no driver. That's parked above Tier 5.

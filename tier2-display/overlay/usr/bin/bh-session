@@ -20,9 +20,4 @@ UI='if [ -x /usr/bin/blackhand-ui ]; then
     else
         cat /etc/blackhand/build-id; exec tail -f /dev/null
     fi'
-# rcS (S90-session) creates the session at boot, before anything attaches.
-if [ "$1" = "--detached" ]; then
-    tmux -u -S "$SOCK" has-session -t =bh 2>/dev/null && exit 0
-    exec tmux -u -S "$SOCK" new-session -d -x 30 -y 17 -s bh "$UI"
-fi
 exec tmux -u -S "$SOCK" new-session -A -x 30 -y 17 -s bh "$UI"
