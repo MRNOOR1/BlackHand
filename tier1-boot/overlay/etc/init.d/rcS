@@ -33,7 +33,7 @@ say ">>> Black Hand OS starting"
 
 # No RTC: restore the last saved time if it is later than the current one,
 # then save it every 5 minutes (tmp + rename, so a power cut can't truncate it).
-if read -r t < "$CLOCK" 2>/dev/null && [ "$t" -gt "$(date +%s)" ] 2>/dev/null; then
+if [ -f "$CLOCK" ] && read -r t < "$CLOCK" && [ "$t" -gt "$(date +%s)" ] 2>/dev/null; then
     date -s "@$t" > /dev/null && say "clock: restored"
 fi
 ( while sleep 300; do date +%s > "$CLOCK.tmp" && mv -f "$CLOCK.tmp" "$CLOCK"; done ) &
