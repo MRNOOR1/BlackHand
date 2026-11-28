@@ -13,7 +13,6 @@ call/SMS history).
 | `blackhand-ipc/` | `libblackhand-ipc.a`: length-prefixed JSON over Unix sockets, cJSON, country codes / E.164 |
 | `blackhand-storage/` | daemon on `/run/bh-storage.sock`, owns `/data/contacts` and `/data/numbers/<E.164>/` |
 | `services.conf` | starts storage first |
-| `S40-data` | clears group/other bits on `/data` left by older images |
 
 ## Contracts
 - **IPC:** one I/O timeout and a hard message-size ceiling. A partial or oversize
