@@ -11,7 +11,7 @@ modem writes call and SMS history).
 | Item | Role |
 |---|---|
 | `blackhand-ipc/` | `libblackhand-ipc.a`: length-prefixed JSON over Unix sockets, `ipc_reply`, `ipc_call`, cJSON, E.164 numbers. Linked into every daemon; on the device only `bh-ipc` is installed |
-| `bh-ipc` | `bh-ipc storage contacts.list`: one request from the shell, for testing without the UI |
+| `bh-ipc` | `bh-ipc storage contacts.list`: one request from the shell, for testing without the UI. `-` reads the JSON from stdin, for use over ssh |
 | `blackhand-storage/` | the storage daemon on `/run/bh-storage.sock` |
 | `services.conf` | starts storage |
 
@@ -52,7 +52,8 @@ The full method list is at the top of `storage_service.c`.
   and boundary sizes, a peer that sends in chunks, EINTR, a peer that hangs up
   mid-message, send, connect and request timeouts, an oversized reply, and
   `ipc_call`/`ipc_reply` from two threads at once, an error reply and no server.
-- `storage.sh`: the real daemon, driven by the real `bh-ipc`:
+- `storage.sh`: the real daemon, driven by the real `bh-ipc` (JSON as an argument
+  and on stdin):
   - contacts: save, rename and renumber, one contact per number
   - SMS in and out, calls, a bad number refused
   - the draft: saved, kept, cleared
@@ -81,10 +82,10 @@ touched.
 ### By hand
 | Check | How | Pass |
 |---|---|---|
-| Contacts survive a reboot | `ssh root@<ip> "bh-ipc storage contacts.save '{\"name\":\"Test\",\"number\":\"+61400000000\"}'"`, then `ssh root@<ip> reboot`, then `ssh root@<ip> bh-ipc storage contacts.list` | `Test` is still listed |
+| Contacts survive a reboot | `echo '{"name":"Test","number":"+61400000000"}' \| ssh root@<ip> bh-ipc storage contacts.save -`, then `ssh root@<ip> reboot`, then `ssh root@<ip> bh-ipc storage contacts.list` | `Test` is still listed |
 
-ssh hands the command to the device's shell, which strips one more layer of
-quotes, so the JSON is wrapped twice.
+JSON goes in on stdin (`-`): ssh hands a command line to the device's shell,
+which would strip its quotes.
 
 Passed on the device 2026-11-28 with the image from `48972f1`: 13/13, 6/6 and
 6/6, and a contact saved at 11:25:12 was still listed after a reboot at 11:27:06.

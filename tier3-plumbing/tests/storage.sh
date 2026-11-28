@@ -38,6 +38,7 @@ check "mark read"                    'ipc history.mark_read "{\"number\":\"+6140
 check "recent calls"                 'ipc history.calls_recent | grep -q "\"outcome\":\"missed\".*\"number\":\"+61400000009\""'
 check "draft after restart"          'ipc draft.get | grep -q "half a thought"'
 check "setting after restart"        'ipc settings.get "{\"group\":\"sound\"}" | grep -q bell.wav'
+check "params from stdin with -"     'echo "{\"group\":\"sound\"}" | ipc settings.get - | grep -q bell.wav'
 check "draft cleared"                'ipc draft.set "{\"number\":\"+61400000002\",\"body\":\"\"}" && ipc draft.get | grep -q "\"result\":{}"'
 
 check "home country set"                     'ipc settings.set "{\"group\":\"connectivity\",\"key\":\"country_iso\",\"value\":\"AU\"}"'
