@@ -35,8 +35,8 @@ BL 12 (active high), 240×304. It needs `dtoverlay=spi0-1cs` and `spi4-1cs`,
 because GPIO7 is SPI0 CE1. **GPIO27 is the touch INT on the carrier**, so the dev
 RST pin must change when switching. The carrier backlight (10 Ω off 3V3) will be dim.
 
-For the NV3030B fallback panel, set `BLACKHAND_PANEL_SEQUENCE` to
-`panel-nv3030b.txt` (see `blackhand-panel.mk`).
+For the NV3030B fallback panel, point `BLACKHAND_PANEL_SEQUENCE` in
+`blackhand-panel/blackhand-panel.mk` at `panel-nv3030b.txt` and rebuild.
 
 ## Tests
 ### Host: `make test TIER=2`
