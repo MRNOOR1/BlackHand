@@ -23,7 +23,7 @@ static uint32_t dark(uint32_t c) {
 
 static void build_dark_theme(void) {
     const bh_theme_t *s = &k_theme;
-    g_dark_theme          = *s;            /* copy id, label, style enums, flags */
+    g_dark_theme          = *s;            /* id and label; the colours below */
     g_dark_theme.bg       = dark(s->bg);
     g_dark_theme.bright   = dark(s->bright);
     g_dark_theme.mid      = dark(s->mid);
