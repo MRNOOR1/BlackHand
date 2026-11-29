@@ -18,7 +18,7 @@ $(BUILD_DIR):
 	mkdir -p $@
 $(BUILD_DIR)/modem-storage.bin: test_modem_storage.c $(MODEM)/modem_storage.c $(IPC)/cJSON.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
-$(BUILD_DIR)/draft.bin: test_draft.c $(PHONE)/services/draft_service.c $(UI)/services/file_store.c $(IPC)/cJSON.c | $(BUILD_DIR)
+$(BUILD_DIR)/draft.bin: test_draft.c $(PHONE)/services/draft_service.c $(PHONE)/services/file_store.c $(IPC)/cJSON.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) '-DSMS_DRAFT_PATH="draft.json"' $^ -o $@
 $(BUILD_DIR)/gps.bin: test_gps.c $(MODEM)/gps_service.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
