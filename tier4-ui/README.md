@@ -73,7 +73,7 @@ Runs tiers 1–3 first, then:
 | Check | Pass |
 |---|---|
 | blackhand-ui running | `pidof blackhand-ui` |
-| it is the bh session's pane | `tmux list-panes` shows `blackhand-ui` |
+| it runs in the bh session's pane | its parent is the pane's process (the session's restart loop) |
 | the screen is drawn | the pane shows `BLACKHAND` |
 | the PIN is a verifier in storage | `security.pin` starts `bhpin1:` |
 | the UI writes nothing past storage | `/data` has only `content` and `settings` |
