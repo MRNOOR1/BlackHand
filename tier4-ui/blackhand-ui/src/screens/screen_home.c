@@ -22,7 +22,6 @@ static const menu_item items[] = {
     {"SMS",      SCREEN_MESSAGES},
     {"CONTACTS", SCREEN_CONTACTS},
     {"NOTES",    SCREEN_NOTES},
-    {"VOICE",    SCREEN_VOICE_MEMO},
     {"SETTINGS", SCREEN_SETTINGS},
 };
 static const int item_count = sizeof(items) / sizeof(items[0]);

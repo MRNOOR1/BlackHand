@@ -11,7 +11,6 @@
 #include "services/theme_service.h"
 #include "services/contacts_service.h"
 #include "services/notes_service.h"
-#include "services/voice_memo_service.h"
 #include "services/comm_service.h"
 #include "services/pin_service.h"
 
@@ -108,12 +107,6 @@ static int wipe_phone_data(void) {
     while (count > 0 && notes && notes[0]) {
         if (notes_service_delete_note(notes[0]) != 0) { all_ok = 0; break; }
         notes = notes_service_list_all(&count);
-    }
-
-    const VoiceMemo **memos = voice_memo_service_list_all(&count);
-    while (count > 0 && memos && memos[0] && memos[0]->filename) {
-        if (voice_memo_service_delete(memos[0]->filename) != 0) { all_ok = 0; break; }
-        memos = voice_memo_service_list_all(&count);
     }
 
     if (comm_service_reset() != 0) all_ok = 0;

@@ -37,7 +37,7 @@ static char    s_call_dir[12]     = "outgoing"; /* "outgoing" | "incoming" */
 /* CLOCK_MONOTONIC seconds, NOT wall clock: this device has no RTC, so
  * time(NULL) starts near the epoch each boot and can leap when corrected.
  * A call DURATION must never be measured against the wall clock (see
- * voice_memo_service.c / multitap_service.c for the same pattern). This
+ * multitap_service.c for the same pattern). This
  * only ever measures elapsed time, never "when" the call happened. */
 static time_t  s_call_start       = 0;
 
