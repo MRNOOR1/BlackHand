@@ -9,7 +9,6 @@
 #include "draw_utils.h"
 #include "bh_skin.h"
 #include "services/theme_service.h"
-#include "services/mp3_service.h"
 #include "services/settings_service.h"
 #include "services/pin_service.h"
 
@@ -22,7 +21,6 @@ static const menu_item items[] = {
     {"PHONE",    SCREEN_CALLS},
     {"SMS",      SCREEN_MESSAGES},
     {"CONTACTS", SCREEN_CONTACTS},
-    {"MUSIC",    SCREEN_MP3},
     {"NOTES",    SCREEN_NOTES},
     {"VOICE",    SCREEN_VOICE_MEMO},
     {"SETTINGS", SCREEN_SETTINGS},

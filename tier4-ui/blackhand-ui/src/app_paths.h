@@ -16,7 +16,4 @@
 #ifndef APP_PATH_VOICE_MEMOS_DIR
 #define APP_PATH_VOICE_MEMOS_DIR "/data/voice-memos"
 #endif
-#ifndef APP_PATH_MUSIC_DIR
-#define APP_PATH_MUSIC_DIR       "/data/music"
-#endif
 #endif

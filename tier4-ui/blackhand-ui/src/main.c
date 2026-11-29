@@ -208,7 +208,6 @@
 #include "draw_utils.h"
 #include "services/theme_service.h"
 #include "services/notes_service.h"
-#include "services/mp3_service.h"
 #include "services/voice_memo_service.h"
 #include "services/contacts_service.h"
 #include "services/comm_service.h"
@@ -423,7 +422,6 @@ int main(void) {
     pin_service_init();
     theme_service_init();
     notes_service_init();
-    mp3_service_init(APP_PATH_MUSIC_DIR);
     voice_memo_service_init();
     contact_service_init();
     comm_service_init();
@@ -534,12 +532,11 @@ int main(void) {
      */
     uint32_t last_dispatch_key = 0;
     struct timespec last_dispatch_ts = {0};
-    time_t last_mp3_rescan_time = 0;
     /* Set when an inbound call ducked audio so it can be resumed once the
-     * user leaves the call screen. We PAUSE (not stop) both the in-UI MP3
-     * player and any daemon playback (voice memo) so position survives. */
+     * user leaves the call screen. Voice memo playback is PAUSED (not
+     * stopped) so its position survives. */
     int audio_ducked_for_call = 0;
-    int resume_mp3 = 0, resume_memo = 0;
+    int resume_memo = 0;
     int communication_write_error = 0;
     screen_id interrupted_screen = SCREEN_HOME;
     int restore_after_call = 0;
@@ -587,7 +584,6 @@ int main(void) {
             case SCREEN_CALLS:    screen_name = "CALL";  break;
             case SCREEN_MESSAGES: screen_name = "MSGS";  break;
             case SCREEN_CONTACTS: screen_name = "CNTC";  break;
-            case SCREEN_MP3:      screen_name = "PLAY";  break;
             case SCREEN_VOICE_MEMO: screen_name = "MEMO"; break;
             case SCREEN_NOTES:    screen_name = "NOTE";  break;
             case SCREEN_THEME:    screen_name = "THEME"; break;
@@ -608,7 +604,6 @@ int main(void) {
          */
         tick = (tick + 1) % 1000000;
         voice_memo_service_tick();
-        mp3_service_update();
 
         /* ── Modem polling ────────────────────────────────────────────────
          * The modem URC thread tracks state; we just sample it.
@@ -647,9 +642,7 @@ int main(void) {
         int live_call = screen_calls_is_live();
         if (live_call && !audio_ducked_for_call) {
             audio_policy_set_call_active(1);
-            resume_mp3 = mp3_service_get_state() == MP3_PLAYING;
             resume_memo = voice_memo_service_state() == VM_PLAYING;
-            if (resume_mp3) mp3_service_pause();
             if (resume_memo) voice_memo_service_play_pause();
             VMState memo_state = voice_memo_service_state();
             if (memo_state == VM_RECORDING || memo_state == VM_RECORDING_PAUSED)
@@ -657,7 +650,6 @@ int main(void) {
             audio_ducked_for_call = 1;
         } else if (!live_call && audio_ducked_for_call) {
             audio_policy_set_call_active(0);
-            if (resume_mp3 && mp3_service_get_state() == MP3_PAUSED) mp3_service_resume();
             if (resume_memo && voice_memo_service_state() == VM_PAUSED) voice_memo_service_play_resume();
             audio_ducked_for_call = 0;
             if (restore_after_call) { current_screen = interrupted_screen; restore_after_call = 0; }
@@ -717,7 +709,6 @@ int main(void) {
                 case SCREEN_CALLS:      screen_calls_draw(screen);      break;
                 case SCREEN_MESSAGES:   screen_messages_draw(screen);   break;
                 case SCREEN_CONTACTS:   screen_contacts_draw(screen);   break;
-                case SCREEN_MP3:        screen_mp3_draw(screen);        break;
                 case SCREEN_VOICE_MEMO: screen_voice_memo_draw(screen); break;
                 case SCREEN_NOTES:      screen_notes_draw(screen);      break;
                 case SCREEN_THEME:      screen_theme_draw(screen);      break;
@@ -830,7 +821,6 @@ int main(void) {
             case SCREEN_CALLS:      current_screen = screen_calls_input(key);      break;
             case SCREEN_MESSAGES:   current_screen = screen_messages_input(key);   break;
             case SCREEN_CONTACTS:   current_screen = screen_contacts_input(key);   break;
-            case SCREEN_MP3:        current_screen = screen_mp3_input(key);        break;
             case SCREEN_VOICE_MEMO: current_screen = screen_voice_memo_input(key); break;
             case SCREEN_NOTES:      current_screen = screen_notes_input(key);      break;
             case SCREEN_THEME:      current_screen = screen_theme_input(key);      break;
@@ -855,13 +845,6 @@ int main(void) {
 #endif
         }
 
-        if (current_screen == SCREEN_MP3 && prev_screen != SCREEN_MP3) {
-            time_t now = time(NULL);
-            if (last_mp3_rescan_time == 0 || now - last_mp3_rescan_time >= 10) {
-                mp3_service_rescan(APP_PATH_MUSIC_DIR);
-                last_mp3_rescan_time = now;
-            }
-        }
 
 
         /* ── Refresh data caches on screen entry ──────────────────────────
@@ -890,7 +873,6 @@ int main(void) {
     screen_messages_flush();
     ncplane_destroy(phone);
     notcurses_stop(nc);
-    mp3_service_shutdown();
     voice_memo_service_shutdown();
     contact_service_shutdown();
     comm_service_shutdown();
