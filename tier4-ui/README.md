@@ -1,36 +1,98 @@
-# Tier 4 — UI shell
+# Tier 4 — UI
 
-**Purpose:** the notcurses UI: home, settings, PIN lock and keypad input.
+**Purpose:** the notcurses UI: home, settings, the lock (hand white) and PIN, and
+the keypad. With tier 5 in the build, the phone apps join the home menu.
 
-**Builds on:** Tier 2 (runs in the `bh` tmux session) and Tier 3 (IPC, storage).
-**Needed by:** Tier 5. The phone screens are part of this UI.
+**Builds on:** Tier 2 (it runs in the `bh` tmux session) and Tier 3 (IPC, and
+storage keeps its settings and PIN).
+**Needed by:** Tier 5, whose phone apps (`tier5-phone/ui/`) are compiled into it.
 
 ## What's here
 | Item | Role |
 |---|---|
-| `notcurses/` | notcurses 3.0.11, no multimedia, no C++ |
-| `blackhand-ui/` | the UI (CMake). 30×17 grid, see `config.h` |
+| `notcurses/` | notcurses 3.0.11: no multimedia, no C++, no GPM |
+| `blackhand-ui/src/` | the UI (CMake), 30×17 grid, about 2,200 lines |
+| `main.c` | the loop: draw the current screen, read a key, hand it to the screen |
+| `screens/` | home (with the lock screen and PIN prompt) and settings |
+| `services/` | settings and the PIN (both in storage), and the theme |
+| `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | the border, status strip, rules, list rows and popups |
+| `ui-ipcs/storage_ipc.c` | the UI's calls to storage |
+
+The phone apps are compiled in only when `BR2_PACKAGE_BLACKHAND_MODEM=y`
+(`blackhand-ui.mk` passes `PHONE_UI_DIR`; the code sees `BLACKHAND_PHONE`).
+`main.c` reaches them through the `phone_*` hooks in `tier5-phone/ui/phone.h`.
+
+## Keys
+W/S move, A accepts, D is the destructive action (reject, delete, backspace),
+Q goes back, E opens or saves. Digits are text only: dial, multitap, PIN. On
+home, digits open the menu items in order. Unlock: Q then E within 2 s, then
+the PIN.
+
+## Settings and the PIN
+| What | Where (storage) |
+|---|---|
+| night mode, screen timeout | `settings/appearance.json`: `night_mode`, `timeout_sec` |
+| the lock (hand white) | `settings/security.json`: `hand_white` |
+| the PIN | `settings/security.json`: `pin` = `bhpin1:<salt>:<hash>`, PBKDF2-SHA256, 600000 rounds |
+
+- Settings are kept in memory and each change is written through. A failed write
+  shows SETTINGS NOT SAVED.
+- Storage and the UI are both services, and storage may answer later. Until it
+  has, **the phone counts as locked and no PIN is accepted**. Loading is retried
+  once a second.
+- The default PIN `0000` is written only when storage answers and has no PIN, so
+  a slow storage can never replace a real PIN. A PIN value that doesn't parse is
+  never overwritten and nothing unlocks against it.
+- Two wrong PINs are free; after that each one locks the prompt for 5 s more, up
+  to 60 s.
+- The factory wipe (Security > WHITE WIPE, after the PIN) is one `storage.wipe`,
+  then the defaults and `0000` are written back.
+- The UI writes nothing in `/data` itself.
 
 ## Tests
-- Host: `make test TIER=4` covers PIN (PBKDF2 verifier, migration, fail-closed on
-  corruption) and notes (atomic writes).
-- **Gate (on device):** the UI appears on the panel at boot, every keypad key does
-  something, lock → PIN → unlock works, the inactivity lock fires, and settings
-  persist across a reboot.
+### Host: `make test TIER=4`
+- `test_pin.c`, against the real storage daemon:
+  - storage down: nothing unlocks, nothing written
+  - storage up with no PIN: `0000` is written
+  - a change: only its verifier is stored
+  - the PIN survives a restart (a fresh process)
+  - storage down at start: the real PIN is not replaced
+  - an unreadable PIN value unlocks nothing and is never overwritten
+- `ui.sh`: the real UI, built from the sources `CMakeLists.txt` lists, in a
+  30×17 tmux window on the real storage daemon:
+  - storage down: the phone stays locked
+  - storage up, first boot: unlocked home
+  - dark mode on, saved in `appearance.json`, kept after a UI restart
+  - lock; a wrong PIN refused; `0000` unlocks
+  - only the PIN's verifier is stored
+  - the factory wipe goes home and storage is back to defaults
+  - nothing in `/data` outside storage's folders
 
-## Work still to do in this tier (not done yet)
-The UI still contains features parked above Tier 5. When this tier is worked on,
-they get cut so the UI builds without mpg123 and D-Bus:
-- MP3 (`mp3_service`, `screen_mp3`), voice memos, Bluetooth and AVRCP, notes,
-  themes, GPS screen, `headphone_input`
-- GPM in notcurses (only for the touch input, which has no driver)
+### Device: `make device-test TIER=4 HOST=<ip>`
+Runs tiers 1–3 first, then:
+| Check | Pass |
+|---|---|
+| blackhand-ui running | `pidof blackhand-ui` |
+| it is the bh session's pane | `tmux list-panes` shows `blackhand-ui` |
+| the screen is drawn | the pane shows `BLACKHAND` |
+| the PIN is a verifier in storage | `security.pin` starts `bhpin1:` |
+| the UI writes nothing past storage | `/data` has only `content` and `settings` |
+| a killed UI is restarted | a new PID within 5 s |
 
-Then move the phone screens (calls, messages, contacts) to `tier5-phone/ui/`,
-built only when Tier 5 is included.
+### By hand (on the panel)
+| Check | How | Pass |
+|---|---|---|
+| UI at boot | power on | home (first boot) or the lock screen |
+| Every key | W S A D Q E and the digits on home and in settings | each does what Keys above says |
+| Lock and PIN | Settings > Security > HAND WHITE, then Q, E, `0000` | locks; a wrong PIN says WRONG PIN; `0000` unlocks |
+| Auto-lock | leave it alone for 60 s | the lock screen |
+| Settings kept | turn dark mode on, `ssh root@<ip> reboot` | still dark after the reboot |
 
 ## Known issues
-- Screens make synchronous IPC calls while rendering, so a slow daemon freezes the UI.
-- The status strip has no Bluetooth, unread or missed-call indicators.
-- Brightness has no consumer (the backlight is plain GPIO, not PWM).
+- Not yet verified on the device.
+- The status strip's signal and battery are fixed placeholders (3 bars, 75 %):
+  there is no battery gauge driver, and the strip doesn't read the modem.
+- Screens make synchronous IPC calls while drawing, so a slow daemon freezes the UI.
+- No brightness control: the backlight is plain GPIO, not PWM.
 - The 4-digit PIN is low entropy and doesn't encrypt `/data`.
-- The keypad W/S/A/D/Q/E mapping was fixed in source but never confirmed on hardware.
+- The keypad W/S/A/D/Q/E mapping has not been confirmed on hardware.

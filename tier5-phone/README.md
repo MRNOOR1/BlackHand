@@ -12,6 +12,7 @@ screens are in the UI).
 |---|---|
 | `blackhand-modem/` | daemon on `/run/bh-modem.sock`: AT commands, URCs, calls, SMS, GPS |
 | `blackhand-audio/` | daemon on `/run/bh-audio.sock`: ALSA volume and status |
+| `ui/` | the PHONE, SMS and CONTACTS apps, compiled into the tier 4 UI when tier 5 is in the build; `phone.c` is how the UI reaches them. Moved here unchanged from tier 4, not cleaned yet |
 | `linux.fragment` | USB serial (option driver), ALSA bcm2835 + USB audio |
 | `S60-audio` | picks the USB card or onboard card 0, writes `/etc/asound.conf`, sets mixer levels with `amixer` |
 | `services.conf` | starts audio, then modem |

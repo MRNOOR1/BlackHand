@@ -99,5 +99,3 @@ listed after a reboot at 12:55:46.
   contacts fit.
 - The wipe is a logical delete, not a secure erase.
 - `ipc_dispatch.h` is still installed for the tier 5 daemons; it goes with tier 5.
-- The tier 4 UI on this branch still calls `settings.get {key}`, `contacts.clear`
-  and `history.clear`, which storage no longer has. Tier 4 is rebuilt next.
