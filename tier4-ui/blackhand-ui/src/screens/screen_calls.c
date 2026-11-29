@@ -378,7 +378,7 @@ void screen_calls_draw(struct ncplane *phone)
         char label[24];
         snprintf(label, sizeof(label), "%s %.10s", call->icon, call->name);
         bh_list_item(phone, row, CONTENT_COL, width, label, call->time,
-                     (idx == s_selected), idx);
+                     (idx == s_selected));
     }
 
     ghost_text(phone, footer - 1, CONTENT_COL, theme_text_muted(),

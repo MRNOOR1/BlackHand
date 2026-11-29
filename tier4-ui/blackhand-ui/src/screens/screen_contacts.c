@@ -320,7 +320,7 @@ void screen_contacts_draw(struct ncplane *phone) {
                 if (pf >= 'a' && pf <= 'z') pf -= 32;
                 if (pf != first) { meta[0] = first; meta[1] = '\0'; }
             }
-            bh_list_item(phone, top, CONTENT_COL, width, label, meta, sel, idx);
+            bh_list_item(phone, top, CONTENT_COL, width, label, meta, sel);
             (void)card_h;
         }
     }

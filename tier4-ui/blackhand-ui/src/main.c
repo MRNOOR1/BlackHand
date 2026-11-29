@@ -566,19 +566,6 @@ int main(void) {
             last_flush_ms = loop_ms;
         }
 
-        /* ── RESOLVE SCREEN NAME ───────────────────────────────────────── */
-        const char *screen_name;
-        switch (current_screen) {
-            /* 4-5 char screen tags per design pack §1 — also the screens'
-             * log/debug names. Labeled dividers render them. */
-            case SCREEN_HOME:     screen_name = "MENU";  break;
-            case SCREEN_SETTINGS: screen_name = "CONF";  break;
-            case SCREEN_CALLS:    screen_name = "CALL";  break;
-            case SCREEN_MESSAGES: screen_name = "MSGS";  break;
-            case SCREEN_CONTACTS: screen_name = "CNTC";  break;
-            default:              screen_name = "";           break;
-        }
-
         /* ── DRAW PHASE ──────────────────────────────────────────────────── */
         /*
          * Drawing order:
@@ -682,7 +669,7 @@ int main(void) {
             ui_dirty     = 0;
             last_draw_ms = dnow_ms;
 
-            draw_frame(screen, tick, screen_name);
+            draw_frame(screen, tick);
             switch (current_screen) {
                 case SCREEN_HOME:       screen_home_draw(screen);       break;
                 case SCREEN_SETTINGS:   screen_settings_draw(screen);   break;

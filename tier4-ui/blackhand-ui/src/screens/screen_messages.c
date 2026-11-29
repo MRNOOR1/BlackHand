@@ -255,7 +255,7 @@ void screen_messages_draw(struct ncplane *phone)
             snprintf(label, sizeof(label), "%.10s", msg->sender);
             snprintf(meta, sizeof(meta), "%s%s",
                      msg->read ? "" : "● ", msg->stamp);
-            bh_list_item(phone, row, CONTENT_COL, width, label, meta, sel, idx);
+            bh_list_item(phone, row, CONTENT_COL, width, label, meta, sel);
         }
     }
 

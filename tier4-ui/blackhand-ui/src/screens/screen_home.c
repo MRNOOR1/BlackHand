@@ -33,13 +33,6 @@ static char hw_pin_buf[8] = {0};
 static int hw_pin_len = 0;
 static char hw_pin_error[32] = {0};
 
-typedef struct { uint32_t text; uint32_t cell; int fill; } heat_row_t;
-static const heat_row_t k_heat[] = {
-    {0xF09595, 0xE24B4A, 5}, {0xFAC775, 0xEF9F27, 3}, {0xC0DD97, 0x97C459, 2},
-    {0x85B7EB, 0x378ADD, 1}, {0xC0DD97, 0x97C459, 2}, {0xFAC775, 0xEF9F27, 4},
-    {0x85B7EB, 0x378ADD, 1}, {0xC0DD97, 0x97C459, 3},
-};
-
 static void draw_hand_white(struct ncplane *phone, unsigned rows, unsigned cols)
 {
     time_t now = time(NULL);
@@ -88,7 +81,6 @@ void screen_home_draw(struct ncplane *phone)
         return;
     }
 
-    const bh_theme_t *th = theme_active();
     int col     = 3;
     int width   = (int)cols - 6;
     int start   = HOME_CONTENT_START_ROW;
@@ -100,35 +92,7 @@ void screen_home_draw(struct ncplane *phone)
         if (row >= (int)rows - 3) break;
         int sel = (i == selected);
 
-        if (th->is_heat) {
-            const heat_row_t *h = &k_heat[i % (int)(sizeof(k_heat)/sizeof(k_heat[0]))];
-            char lbl[32];
-            snprintf(lbl, sizeof(lbl), "%s %s", sel ? "›" : " ", items[i].label);
-            ncplane_set_bg_rgb(phone, th->bg);
-            ncplane_set_fg_rgb(phone, h->text);
-            ncplane_putstr_yx(phone, row, col, lbl);
-            const int tiles = 5, tw = 2;
-            int sx = col + width - tiles * tw;
-            for (int k = 0; k < tiles; k++) {
-                ncplane_set_fg_rgb(phone, k < h->fill ? h->cell : 0x2C2C2A);
-                ncplane_set_bg_rgb(phone, th->bg);
-                ncplane_putstr_yx(phone, row, sx + k * tw, "██");
-            }
-        } else {
-            bh_list_item(phone, row, col, width, items[i].label, "", sel, i);
-        }
-    }
-
-    if (th->has_stamp) {
-        int sr = (int)rows - 6;
-        int sc = (int)cols - 12;
-        if (sr > start && sc > col) {
-            ncplane_set_fg_rgb(phone, 0xA32D2D);
-            ncplane_set_bg_rgb(phone, th->bg);
-            ncplane_putstr_yx(phone, sr,     sc, "┌────────┐");
-            ncplane_putstr_yx(phone, sr + 1, sc, "│ BH·OS  │");
-            ncplane_putstr_yx(phone, sr + 2, sc, "└────────┘");
-        }
+        bh_list_item(phone, row, col, width, items[i].label, "", sel);
     }
 
     ghost_softkeys(phone, NULL, NULL);

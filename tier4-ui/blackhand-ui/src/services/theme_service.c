@@ -6,8 +6,7 @@
 static const bh_theme_t k_theme =
     { "amber-ledger", "Amber Ledger",
       0x0B0B09, 0xFAC775, 0xBA7517, 0x854F0B, 0x633806,
-      0xFAC775, 0x0B0B09, 0xFAC775, 0xBA7517,
-      SEL_CURSOR, ST_GLYPH, DV_SOLID, FT_WORDMARK, 0,0,0,0 };
+      0xFAC775, 0x0B0B09, 0xFAC775, 0xBA7517 };
 
 static int        g_dark_mode = 0;
 static bh_theme_t g_dark_theme;
@@ -72,22 +71,12 @@ uint32_t theme_selection_text(void) {
     return t->sel_fg ? t->sel_fg : t->bg;
 }
 
-const char *theme_rule_glyph(void) {
-    /* Single-cell glyph used by screens that draw their own content rules. */
-    switch (theme_active()->div_style) {
-        case DV_DOT: return ".";
-        case DV_DBL: return "=";
-        default:     return "─"; /* light horizontal */
-    }
-}
+/* Single-cell glyph used by screens that draw their own content rules. */
+const char *theme_rule_glyph(void) { return "─"; }
 
-int theme_service_is_dark(void) {
-    return theme_active()->is_light ? 0 : 1;
-}
-
-/* ---- global semantic action colors (darken on the light theme) ----------- */
-uint32_t theme_affirm_border(void)   { return theme_active()->is_light ? 0x2F8A3D : 0x97C459; }
-uint32_t theme_affirm_text(void)     { return theme_active()->is_light ? 0x1F6B2E : 0xC0DD97; }
+/* ---- global semantic action colors --------------------------------------- */
+uint32_t theme_affirm_border(void)   { return 0x97C459; }
+uint32_t theme_affirm_text(void)     { return 0xC0DD97; }
 uint32_t theme_destruct_border(void) { return 0xA32D2D; }
-uint32_t theme_destruct_text(void)   { return theme_active()->is_light ? 0x8E2424 : 0xF09595; }
+uint32_t theme_destruct_text(void)   { return 0xF09595; }
 
