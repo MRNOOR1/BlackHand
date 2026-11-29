@@ -63,6 +63,7 @@ the PIN.
   - storage down: the phone stays locked
   - storage up, first boot: unlocked home
   - dark mode on, saved in `appearance.json`, kept after a UI restart
+  - dark mode applied when the UI starts before storage answers
   - lock; a wrong PIN refused; `0000` unlocks
   - only the PIN's verifier is stored
   - the factory wipe goes home and storage is back to defaults
