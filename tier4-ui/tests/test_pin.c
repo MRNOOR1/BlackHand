@@ -4,6 +4,7 @@
 #include "pin_service.h"
 #include "ipc.h"
 #include <assert.h>
+#include <openssl/evp.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,8 +75,8 @@ int main(int argc, char **argv)
     pid_t storage = start_storage(argv[1]);
     sleep(1);                                   /* the service retries once a second */
     assert(pin_service_verify("0000"));
-    assert(strstr(security_file(), "\"pin\":\"bhpin1:"));
-    puts("  ok   storage up with no PIN: the default 0000 is written");
+    assert(strstr(security_file(), "\"pin\":\"bhpin2:20000:"));
+    puts("  ok   storage up with no PIN: the default 0000 is written, rounds stored");
 
     assert(pin_service_update("0000", "9876") == 0);
     assert(pin_service_verify("9876") && !pin_service_verify("0000"));
@@ -88,8 +89,22 @@ int main(int argc, char **argv)
     stop_storage(storage);
     assert(!fresh_verify("9876"));
     storage = start_storage(argv[1]);
-    assert(strstr(security_file(), "bhpin1:"));
+    assert(strstr(security_file(), "bhpin2:"));
     puts("  ok   storage down at start: the real PIN is not replaced");
+
+    /* An older verifier, "bhpin1:" at 600000 rounds, still unlocks, and is
+     * saved in the current format the first time it does. */
+    unsigned char salt[16] = {0}, hash[32];
+    char old[105] = "bhpin1:", *p = old + 7;
+    assert(PKCS5_PBKDF2_HMAC("4321", 4, salt, 16, 600000, EVP_sha256(), 32, hash) == 1);
+    for (int i = 0; i < 16; i++) p += sprintf(p, "%02x", salt[i]);
+    *p++ = ':';
+    for (int i = 0; i < 32; i++) p += sprintf(p, "%02x", hash[i]);
+    set_security_pin(old);
+    assert(!fresh_verify("0000") && strstr(security_file(), "bhpin1:"));
+    assert(fresh_verify("4321") && strstr(security_file(), "bhpin2:20000:"));
+    assert(fresh_verify("4321"));
+    puts("  ok   an older bhpin1 PIN unlocks and is upgraded to bhpin2");
 
     set_security_pin("garbage");
     assert(!fresh_verify("0000") && !fresh_verify("9876"));
@@ -97,6 +112,6 @@ int main(int argc, char **argv)
     puts("  ok   an unreadable PIN unlocks nothing and is never overwritten");
 
     stop_storage(storage);
-    puts("PASS: PIN in storage: default, change, restart, storage down, corruption");
+    puts("PASS: PIN in storage: default, change, restart, storage down, old format, corruption");
     return 0;
 }

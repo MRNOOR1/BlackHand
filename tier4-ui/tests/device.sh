@@ -11,7 +11,7 @@ pane=$($T list-panes -t bh -F '#{pane_pid}' 2>/dev/null)
 parent=$(awk '{print $4}' /proc/$(pidof blackhand-ui)/stat 2>/dev/null)
 check "it runs in the bh session's pane" [ -n "$pane" -a "$parent" = "$pane" ]
 check "the screen is drawn"              sh -c "$T capture-pane -p -t bh | grep -q BLACKHAND"
-check "the PIN is a verifier in storage" sh -c 'bh-ipc storage settings.get "{\"group\":\"security\"}" | grep -q "\"pin\":\"bhpin1:"'
+check "the PIN is a verifier in storage" sh -c 'bh-ipc storage settings.get "{\"group\":\"security\"}" | grep -q "\"pin\":\"bhpin2:"'
 check "the UI writes nothing past storage" sh -c '[ -z "$(ls /data | grep -v -e content -e settings)" ]'
 
 # The session's loop restarts the UI if it exits.
