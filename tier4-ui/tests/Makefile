@@ -1,22 +1,24 @@
-# Tier 4 host tests: UI services that need no screen (PIN).
+# Tier 4 host tests. Never touches a real /data or /run.
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -O2
 UI = ../blackhand-ui/src
 IPC = ../../tier3-plumbing/blackhand-ipc/src
-CPPFLAGS += -I$(IPC) -I$(UI) -I$(UI)/services
-CRYPTO_CFLAGS = $(shell pkg-config --cflags libcrypto)
-CRYPTO_LIBS = $(shell pkg-config --libs libcrypto)
-BUILD_DIR = build
-BINS = $(addprefix $(BUILD_DIR)/,pin.bin)
+LIB = $(IPC)/ipc.c $(IPC)/country_codes.c $(IPC)/cJSON.c
+B = $(abspath build)
+CRYPTO = $(shell pkg-config --cflags --libs libcrypto)
 
 .PHONY: check clean
-check: $(BINS)
-	@set -e; for t in $(BINS); do "$$t"; done
+check: build/test_pin build/storage
+	rm -rf build/data build/bh-storage.sock
+	build/test_pin build/storage
 
-$(BUILD_DIR):
-	mkdir -p $@
-$(BUILD_DIR)/pin.bin: test_pin.c $(UI)/services/pin_service.c $(UI)/services/file_store.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(CRYPTO_CFLAGS) '-DPIN_FILE="pin.conf"' $^ $(CRYPTO_LIBS) -o $@
+# The real storage daemon, with its data and socket in build/.
+build/storage: ../../tier3-plumbing/blackhand-storage/src/storage_service.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(IPC) -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ -o $@
+build/test_pin: test_pin.c $(UI)/services/pin_service.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(IPC) -I$(UI)/services -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ $(CRYPTO) -o $@
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf build
