@@ -33,7 +33,7 @@ the PIN.
 |---|---|
 | night mode, screen timeout | `settings/appearance.json`: `night_mode`, `timeout_sec` |
 | the lock (hand white) | `settings/security.json`: `hand_white` |
-| the PIN | `settings/security.json`: `pin` = `bhpin1:<salt>:<hash>`, PBKDF2-SHA256, 600000 rounds |
+| the PIN | `settings/security.json`: `pin` = `bhpin2:<rounds>:<salt>:<hash>`, PBKDF2-SHA256, 20000 rounds |
 
 - Settings are kept in memory and each change is written through. A failed write
   shows SETTINGS NOT SAVED.
@@ -43,8 +43,12 @@ the PIN.
 - The default PIN `0000` is written only when storage answers and has no PIN, so
   a slow storage can never replace a real PIN. A PIN value that doesn't parse is
   never overwritten and nothing unlocks against it.
-- Two wrong PINs are free; after that each one locks the prompt for 5 s more, up
-  to 60 s.
+- A check takes about 95 ms on the CM4 (600000 rounds took 2.8 s, with the UI
+  waiting). The rounds only slow someone who has the SD card, and a 4-digit PIN
+  can't stop them at any count; the lockout is what stops guessing: two wrong
+  PINs are free, then each one locks the prompt for 5 s more, up to 60 s.
+- An older `bhpin1:` PIN (600000 rounds) still unlocks and is saved as `bhpin2`
+  the first time it does.
 - The factory wipe (Security > WHITE WIPE, after the PIN) is one `storage.wipe`,
   then the defaults and `0000` are written back.
 - The UI writes nothing in `/data` itself.
@@ -57,6 +61,7 @@ the PIN.
   - a change: only its verifier is stored
   - the PIN survives a restart (a fresh process)
   - storage down at start: the real PIN is not replaced
+  - an older `bhpin1` PIN unlocks and is upgraded to `bhpin2`
   - an unreadable PIN value unlocks nothing and is never overwritten
 - `ui.sh`: the real UI, built from the sources `CMakeLists.txt` lists, in a
   30×17 tmux window on the real storage daemon:
@@ -76,7 +81,7 @@ Runs tiers 1–3 first, then:
 | blackhand-ui running | `pidof blackhand-ui` |
 | it runs in the bh session's pane | its parent is the pane's process (the session's restart loop) |
 | the screen is drawn | the pane shows `BLACKHAND` |
-| the PIN is a verifier in storage | `security.pin` starts `bhpin1:` |
+| the PIN is a verifier in storage | `security.pin` starts `bhpin2:` |
 | the UI writes nothing past storage | `/data` has only `content` and `settings` |
 | a killed UI is restarted | a new PID within 5 s |
 

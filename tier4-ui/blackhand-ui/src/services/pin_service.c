@@ -1,5 +1,7 @@
 /* The PIN is kept in storage as a PBKDF2 verifier, never the PIN itself:
- * security.pin = "bhpin1:<salt hex>:<hash hex>". Storage may answer after
+ * security.pin = "bhpin2:<rounds>:<salt hex>:<hash hex>". The older
+ * "bhpin1:<salt>:<hash>" (600000 rounds) still unlocks and is saved in the
+ * current form the first time it does. Storage may answer after
  * the UI starts. Until it has, no PIN is accepted (the phone stays locked),
  * and the default 0000 is written only when storage answers and has no PIN,
  * so a slow storage can never replace a real PIN. A value that doesn't parse
@@ -10,16 +12,21 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <openssl/crypto.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
-#define PIN_ROUNDS 600000
+/* 20000 rounds is about 95 ms on the CM4 (600000 was 2.8 s, and the UI
+ * waits for it). A 4-digit PIN can't stand an offline attack at any count:
+ * what stops guessing is the lockout below. */
+#define PIN_ROUNDS 20000
+#define PIN_ROUNDS_V1 600000
 #define PIN_FREE_ATTEMPTS 2
 #define PIN_LOCKOUT_STEP_S 5
 #define PIN_LOCKOUT_MAX_S 60
 static unsigned char s_salt[16], s_hash[32];
-static int s_ready, s_fail_count;
+static int s_ready, s_fail_count, s_rounds;
 static int64_t s_lockout_until_ms, s_next_load_ms;
 static int64_t monotonic_ms(void) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -28,13 +35,13 @@ static int64_t monotonic_ms(void) {
 static int valid_pin(const char *pin) {
     return pin && strlen(pin) == 4 && strspn(pin, "0123456789") == 4;
 }
-static int derive(const char *pin, const unsigned char *salt, unsigned char *out) {
-    return PKCS5_PBKDF2_HMAC(pin, 4, salt, 16, PIN_ROUNDS, EVP_sha256(), 32, out) == 1 ? 0 : -1;
+static int derive(const char *pin, const unsigned char *salt, int rounds, unsigned char *out) {
+    return PKCS5_PBKDF2_HMAC(pin, 4, salt, 16, rounds, EVP_sha256(), 32, out) == 1 ? 0 : -1;
 }
 static int store_pin(const char *pin) {
     unsigned char salt[16], hash[32];
-    if (!valid_pin(pin) || RAND_bytes(salt, sizeof(salt)) != 1 || derive(pin, salt, hash) != 0) return -1;
-    char text[8 + 32 + 1 + 64 + 1] = "bhpin1:", *p = text + 7;
+    if (!valid_pin(pin) || RAND_bytes(salt, sizeof(salt)) != 1 || derive(pin, salt, PIN_ROUNDS, hash) != 0) return -1;
+    char text[16 + 32 + 1 + 64 + 1], *p = text + sprintf(text, "bhpin2:%d:", PIN_ROUNDS);
     for (size_t i = 0; i < sizeof(salt); i++) p += sprintf(p, "%02x", salt[i]);
     *p++ = ':';
     for (size_t i = 0; i < sizeof(hash); i++) p += sprintf(p, "%02x", hash[i]);
@@ -45,7 +52,10 @@ static int store_pin(const char *pin) {
     int err;
     cJSON_Delete(ipc_call("storage", "settings.set", params, &err));
     OPENSSL_cleanse(text, sizeof(text));
-    if (err == IPC_OK) { memcpy(s_salt, salt, sizeof(salt)); memcpy(s_hash, hash, sizeof(hash)); s_ready = 1; }
+    if (err == IPC_OK) {
+        memcpy(s_salt, salt, sizeof(salt)); memcpy(s_hash, hash, sizeof(hash));
+        s_rounds = PIN_ROUNDS; s_ready = 1;
+    }
     OPENSSL_cleanse(hash, sizeof(hash));
     return err == IPC_OK ? 0 : -1;
 }
@@ -70,10 +80,21 @@ static void load(void) {
     if (!security) return;                        /* storage down, or unreadable */
     cJSON *pin = cJSON_GetObjectItem(security, "pin");
     const char *v = cJSON_IsString(pin) ? pin->valuestring : NULL;
+    char *rest = NULL;
+    int rounds = 0;
+    if (v && !strncmp(v, "bhpin2:", 7)) {
+        long r = strtol(v + 7, &rest, 10);
+        if (*rest == ':' && r >= 1000 && r <= 10000000) { rounds = (int)r; rest++; }
+    } else if (v && !strncmp(v, "bhpin1:", 7)) {
+        rounds = PIN_ROUNDS_V1;
+        rest = (char *)v + 7;
+    }
     if (!pin) store_pin("0000");                  /* storage answered: none yet */
-    else if (v && strlen(v) == 104 && !strncmp(v, "bhpin1:", 7) && v[39] == ':' &&
-             unhex(v + 7, s_salt, 16) == 0 && unhex(v + 40, s_hash, 32) == 0) s_ready = 1;
-    else fprintf(stderr, "pin_service: security.pin is unreadable, nothing unlocks\n");
+    else if (rounds && strlen(rest) == 97 && rest[32] == ':' &&
+             unhex(rest, s_salt, 16) == 0 && unhex(rest + 33, s_hash, 32) == 0) {
+        s_rounds = rounds;
+        s_ready = 1;
+    } else fprintf(stderr, "pin_service: security.pin is unreadable, nothing unlocks\n");
     cJSON_Delete(security);
 }
 void pin_service_init(void) { load(); }
@@ -82,9 +103,13 @@ bool pin_service_verify(const char *pin) {
     int64_t now = monotonic_ms();
     if (!s_ready || !valid_pin(pin) || now < s_lockout_until_ms) return false;
     unsigned char hash[32];
-    int ok = derive(pin, s_salt, hash) == 0 && CRYPTO_memcmp(hash, s_hash, sizeof(hash)) == 0;
+    int ok = derive(pin, s_salt, s_rounds, hash) == 0 && CRYPTO_memcmp(hash, s_hash, sizeof(hash)) == 0;
     OPENSSL_cleanse(hash, sizeof(hash));
-    if (ok) { s_fail_count = 0; s_lockout_until_ms = 0; return true; }
+    if (ok) {
+        s_fail_count = 0; s_lockout_until_ms = 0;
+        if (s_rounds != PIN_ROUNDS) store_pin(pin);   /* upgrade an older verifier */
+        return true;
+    }
     if (s_fail_count < PIN_FREE_ATTEMPTS + PIN_LOCKOUT_MAX_S / PIN_LOCKOUT_STEP_S) s_fail_count++;
     if (s_fail_count > PIN_FREE_ATTEMPTS)
         s_lockout_until_ms = now + (int64_t)(s_fail_count - PIN_FREE_ATTEMPTS) * PIN_LOCKOUT_STEP_S * 1000;

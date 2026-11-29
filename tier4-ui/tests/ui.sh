@@ -40,7 +40,7 @@ key q e 1 2 3 4
 check "a wrong PIN is refused"                 'see "WRONG PIN"'
 key 0 0 0 0
 check "0000 unlocks"                           'see "> SETTINGS"'
-check "only the PIN's verifier is stored"      'grep -q "\"pin\":\"bhpin1:" $DATA/settings/security.json && ! grep -q 0000 $DATA/settings/security.json'
+check "only the PIN's verifier is stored"      'grep -q "\"pin\":\"bhpin2:20000:" $DATA/settings/security.json && ! grep -q "\"pin\":\"0000\"" $DATA/settings/security.json'
 
 key e s e s a 0 0 0 0 s a                       # security > white wipe > PIN > ERASE
 check "factory wipe goes home"                 'see "> SETTINGS"'
