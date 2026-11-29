@@ -90,24 +90,10 @@
 /* ── 6. Settings: keys / labels / defaults / ranges ────────────────────── */
 #define SETTINGS_KEY_NIGHT_MODE  "night_mode"
 #define SETTINGS_KEY_HAND_WHITE  "hand_white"
-#define SETTINGS_KEY_AUX_INPUT   "aux_input"
-#define SETTINGS_KEY_VOLUME      "volume"
-#define SETTINGS_KEY_BRIGHTNESS  "brightness"
 #define SETTINGS_KEY_TIMEOUT_SEC "timeout_sec"
-
-#define SETTINGS_LABEL_NIGHT_MODE "Night Mode"
-#define SETTINGS_LABEL_HAND_WHITE "Hand White"
-#define SETTINGS_LABEL_AUX_INPUT  "Aux Input"
 
 #define SETTINGS_DEFAULT_NIGHT_MODE  0
 #define SETTINGS_DEFAULT_HAND_WHITE  0
-#define SETTINGS_DEFAULT_AUX_INPUT   1
-#define SETTINGS_DEFAULT_VOLUME      7
-#define SETTINGS_MIN_VOLUME          0
-#define SETTINGS_MAX_VOLUME          10
-#define SETTINGS_DEFAULT_BRIGHTNESS  8
-#define SETTINGS_MIN_BRIGHTNESS      1
-#define SETTINGS_MAX_BRIGHTNESS      10
 #define SETTINGS_DEFAULT_TIMEOUT_SEC 60
 #define SETTINGS_MIN_TIMEOUT_SEC     15
 #define SETTINGS_MAX_TIMEOUT_SEC     600
