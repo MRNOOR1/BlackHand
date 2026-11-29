@@ -9,9 +9,10 @@
 #include "ui.h"
 #include "services/settings_service.h"
 #include "services/theme_service.h"
-#include "services/contacts_service.h"
-#include "services/comm_service.h"
 #include "services/pin_service.h"
+#ifdef BLACKHAND_PHONE
+#include "phone.h"
+#endif
 
 typedef enum {
     SETT_MODE_MAIN,
@@ -70,28 +71,11 @@ static int s_wipe_corrupt_found = 0;
  * tell the user, rather than reporting a clean wipe that half-happened. */
 static int wipe_phone_data(void) {
     int all_ok = 1;
-    size_t count = 0;
     s_wipe_corrupt_found = 0;
 
-    const Contact **contacts = contact_service_list_all(&count);
-    while (count > 0 && contacts && contacts[0] && contacts[0]->id) {
-        /* contact_service_delete() only drops the cache entry on IPC
-         * success (see contacts_service.c). If the storage daemon is
-         * unreachable/slow, this call keeps failing on the SAME first
-         * contact forever — bail out rather than hang the UI thread. */
-        if (contact_service_delete(contacts[0]->id) != 0) { all_ok = 0; break; }
-        contacts = contact_service_list_all(&count);
-    }
-    /* Guaranteed final pass: this loop enumerates via contacts.list, which
-     * (correctly) refuses to fake data for a corrupt contacts.json — so a
-     * corrupt file is invisible to it and would survive the wipe. Clobber
-     * it unconditionally now; that is what an explicit factory reset is for. */
-    int contacts_rc = contact_service_wipe_all();
-    if (contacts_rc < 0) all_ok = 0;
-    else if (contacts_rc == 1) s_wipe_corrupt_found = 1;
-
-    if (comm_service_reset() != 0) all_ok = 0;
-    if (screen_messages_reset_draft() != 0) all_ok = 0;
+#ifdef BLACKHAND_PHONE
+    if (phone_wipe(&s_wipe_corrupt_found) != 0) all_ok = 0;
+#endif
     if (all_ok) {
         settings_service_reset_defaults();
         if (pin_service_reset() != 0) all_ok = 0;

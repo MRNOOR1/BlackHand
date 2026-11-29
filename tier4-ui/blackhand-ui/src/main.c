@@ -1,6 +1,5 @@
 #include <signal.h>
 #include <errno.h>
-#include "services/audio_policy.h"
 /*
  * ╔══════════════════════════════════════════════════════════════════════════╗
  * ║  main.c — BlackHand OS  ·  Entry Point & UI Engine                     ║
@@ -207,12 +206,22 @@
 #include "frame_renderer.h"
 #include "draw_utils.h"
 #include "services/theme_service.h"
-#include "services/contacts_service.h"
-#include "services/comm_service.h"
 #include "services/pin_service.h"
-#include "ui-ipcs/modem_ipc.h"
-#include "ui-ipcs/audio_ipc.h"
-#include "cJSON.h"
+
+#ifdef BLACKHAND_PHONE
+#include "phone.h"
+#else
+/* Without tier 5 there are no phone apps and no calls. */
+static void phone_init(void) {}
+static void phone_shutdown(void) {}
+static int  phone_tick(screen_id *current, long now_ms) { (void)current; (void)now_ms; return 0; }
+static void phone_screen_changed(screen_id prev, screen_id current) { (void)prev; (void)current; }
+static int  phone_draw(screen_id current, struct ncplane *screen) { (void)current; (void)screen; return 0; }
+static screen_id phone_input(screen_id current, uint32_t key) { (void)key; return current; }
+static int  phone_call_live(void) { return 0; }
+static int  phone_flush(void) { return 0; }
+static int  phone_storage_error(void) { return 0; }
+#endif
 
 
 
@@ -419,8 +428,7 @@ int main(void) {
     settings_service_init();
     pin_service_init();
     theme_service_init();
-    contact_service_init();
-    comm_service_init();
+    phone_init();
 
     /* ── Notcurses initialisation ───────────────────────────────────────── */
     /*
@@ -520,12 +528,6 @@ int main(void) {
      */
     uint32_t last_dispatch_key = 0;
     struct timespec last_dispatch_ts = {0};
-    /* Set while a call is live, so audio policy and the screen are restored
-     * once it ends. */
-    int audio_ducked_for_call = 0;
-    int communication_write_error = 0;
-    screen_id interrupted_screen = SCREEN_HOME;
-    int restore_after_call = 0;
     struct sigaction stop_action = {0};
     stop_action.sa_handler = request_shutdown;
     sigemptyset(&stop_action.sa_mask);
@@ -535,7 +537,6 @@ int main(void) {
     clock_gettime(CLOCK_MONOTONIC, &activity_time);
     long last_activity_ms = activity_time.tv_sec * 1000L + activity_time.tv_nsec / 1000000L;
     long last_flush_ms = last_activity_ms;
-    long health_due = 0, status_due = 0, sms_due = 0, cache_due = 0;
 
 
     /* ── Event loop ─────────────────────────────────────────────────────── */
@@ -544,17 +545,17 @@ int main(void) {
         clock_gettime(CLOCK_MONOTONIC, &loop_time);
         long loop_ms = loop_time.tv_sec * 1000L + loop_time.tv_nsec / 1000000L;
         int lock_seconds = settings_service_get_timeout_sec();
-        if (lock_seconds > 0 && !screen_calls_is_live() &&
+        if (lock_seconds > 0 && !phone_call_live() &&
             loop_ms - last_activity_ms >= lock_seconds * 1000L &&
             !settings_service_get_bool(SETTINGS_KEY_HAND_WHITE)) {
             settings_service_set_bool(SETTINGS_KEY_HAND_WHITE, true);
             ui_dirty = 1;
         }
-        if (settings_service_get_bool(SETTINGS_KEY_HAND_WHITE) && !screen_calls_is_live()) {
+        if (settings_service_get_bool(SETTINGS_KEY_HAND_WHITE) && !phone_call_live()) {
             current_screen = SCREEN_HOME;
         }
         if (loop_ms - last_flush_ms >= 5000) {
-            screen_messages_flush();
+            phone_flush();
             last_flush_ms = loop_ms;
         }
 
@@ -571,88 +572,7 @@ int main(void) {
          */
         tick = (tick + 1) % 1000000;
 
-        /* ── Modem polling ────────────────────────────────────────────────
-         * The modem URC thread tracks state; we just sample it.
-         *   - Every ~2s: refresh modem health (cheap "is service up?" probe)
-         *   - Every ~1s: check for an incoming call from any screen.
-         *   - Every ~5s: drain pending incoming SMS into comm_service.
-         * Health is also pulled once at tick==1 so screens know the answer
-         * before the first 2s window elapses.
-         */
-        if (loop_ms >= health_due) {
-            health_due = loop_ms + 2000;
-            modem_ipc_refresh_health();
-        }
-        /* Runs on EVERY screen including SCREEN_CALLS — a call can arrive
-         * while the user is reading the call log or typing on the dial pad.
-         * screen_calls_set_incoming() ignores the request when a live call
-         * UI is already up, so repeated polls while ringing are harmless. */
-        if (loop_ms >= status_due && modem_ipc_is_online()) {
-            status_due = loop_ms + 1000;
-            ModemStatus st;
-            int status_ok = modem_ipc_get_status(&st) == 0;
-            if (status_ok) communication_write_error = st.storage_error;
-            if (status_ok && st.has_incoming_call) {
-                screen_calls_set_incoming(st.incoming_number);
-                if (current_screen != SCREEN_CALLS) {
-                    interrupted_screen = current_screen;
-                    restore_after_call = 1;
-                }
-                current_screen = SCREEN_CALLS;
-            }
-        }
-        // Always tick the calls screen so DIALING→ACTIVE and remote-hangup
-        // detection happen without requiring user input.
-        screen_calls_tick();
-        int live_call = screen_calls_is_live();
-        if (live_call && !audio_ducked_for_call) {
-            audio_policy_set_call_active(1);
-            audio_ducked_for_call = 1;
-        } else if (!live_call && audio_ducked_for_call) {
-            audio_policy_set_call_active(0);
-            audio_ducked_for_call = 0;
-            if (restore_after_call) { current_screen = interrupted_screen; restore_after_call = 0; }
-            if (settings_service_get_bool(SETTINGS_KEY_HAND_WHITE)) current_screen = SCREEN_HOME;
-            ui_dirty = 1;
-        }
-        /* Periodic cache refresh while sitting on a data screen (~10s) —
-         * catches history written by the modem service in the background. */
-        if (loop_ms >= cache_due &&
-            (current_screen == SCREEN_CALLS || current_screen == SCREEN_MESSAGES)) {
-            cache_due = loop_ms + 10000;
-            comm_service_sync();
-        }
-        if (loop_ms >= sms_due && modem_ipc_is_online()) {
-            sms_due = loop_ms + 5000;
-            static char sms_buf[16384];
-            if (modem_ipc_pop_pending_sms(sms_buf, sizeof(sms_buf)) == 0) {
-                cJSON *arr = cJSON_Parse(sms_buf);
-                if (arr && cJSON_IsArray(arr)) {
-                    cJSON *item;
-                    cJSON_ArrayForEach(item, arr) {
-                        cJSON *sender = cJSON_GetObjectItem(item, "sender");
-                        cJSON *body   = cJSON_GetObjectItem(item, "body");
-                        if (cJSON_IsString(sender) && cJSON_IsString(body)) {
-                            /* sender holds the phone number; resolve to a contact
-                             * name if we know them, else show the number. */
-                            const char *display = sender->valuestring;
-                            size_t cc = 0;
-                            const Contact **all = contact_service_list_all(&cc);
-                            for (size_t i = 0; i < cc; i++) {
-                                if (all && all[i] && all[i]->phone_number &&
-                                    strcmp(all[i]->phone_number, sender->valuestring) == 0) {
-                                    display = all[i]->name ? all[i]->name : display;
-                                    break;
-                                }
-                            }
-                            comm_service_message_add_full(
-                                display, sender->valuestring, body->valuestring, 0);
-                        }
-                    }
-                }
-                cJSON_Delete(arr);
-            }
-        }
+        if (phone_tick(&current_screen, loop_ms)) ui_dirty = 1;
 
         struct timespec dnow;
         clock_gettime(CLOCK_MONOTONIC, &dnow);
@@ -665,10 +585,8 @@ int main(void) {
             switch (current_screen) {
                 case SCREEN_HOME:       screen_home_draw(screen);       break;
                 case SCREEN_SETTINGS:   screen_settings_draw(screen);   break;
-                case SCREEN_CALLS:      screen_calls_draw(screen);      break;
-                case SCREEN_MESSAGES:   screen_messages_draw(screen);   break;
-                case SCREEN_CONTACTS:   screen_contacts_draw(screen);   break;
                 default:
+                    if (phone_draw(current_screen, screen)) break;
                     ghost_text(screen, 4, 3, COL_PLACEHOLDER, TEXT_COMING_SOON);
                     ghost_text(screen, 6, 3, COL_HINT,        TEXT_GO_HOME);
                     break;
@@ -676,7 +594,7 @@ int main(void) {
 
             if (settings_service_save_failed())
                 ghost_text(screen, PHONE_SCREEN_ROWS - 3, CONTENT_COL, theme_destruct_text(), "SETTINGS NOT SAVED");
-            if (communication_write_error)
+            if (phone_storage_error())
                 ghost_text(screen, PHONE_SCREEN_ROWS - 3, CONTENT_COL, theme_destruct_border(), "COMM DATA NOT SAVED");
 
             /* ── RENDER ────────────────────────────────────────────── */
@@ -763,14 +681,11 @@ int main(void) {
         switch (current_screen) {
             case SCREEN_HOME:       current_screen = screen_home_input(key);       break;
             case SCREEN_SETTINGS:   current_screen = screen_settings_input(key);   break;
-            case SCREEN_CALLS:      current_screen = screen_calls_input(key);      break;
-            case SCREEN_MESSAGES:   current_screen = screen_messages_input(key);   break;
-            case SCREEN_CONTACTS:   current_screen = screen_contacts_input(key);   break;
-            default: break;
+            default: current_screen = phone_input(current_screen, key); break;
         }
 
         if (screen_settings_take_poweroff_request()) {
-            int ok = screen_messages_flush() == 0;
+            int ok = phone_flush() == 0;
 #ifdef __linux__
             /* BlackHand PID 1 handles SIGUSR2 directly; no telinit dependency. */
             if (ok && kill(1, SIGUSR2) == 0) shutdown_requested = 1;
@@ -783,20 +698,7 @@ int main(void) {
 
 
 
-        /* ── Refresh data caches on screen entry ──────────────────────────
-         * History lives in blackhand-storage and is written by the MODEM
-         * service (URC events) — the UI cache goes stale whenever a call or
-         * SMS happens. Entering a data screen re-pulls from storage so the
-         * log is always current. This was the "call log not showing" bug:
-         * records existed on disk, the cache was never re-read. */
-        if (current_screen != prev_screen &&
-            (current_screen == SCREEN_CALLS ||
-             current_screen == SCREEN_MESSAGES)) {
-            comm_service_sync();
-        }
-        if (current_screen == SCREEN_CONTACTS && prev_screen != SCREEN_CONTACTS) {
-            contact_service_init();   /* re-pull contacts.json */
-        }
+        phone_screen_changed(prev_screen, current_screen);
 
 
     }
@@ -805,11 +707,10 @@ int main(void) {
     /*
      * ncplane_destroy(phone) also destroys its child (screen plane).
      */
-    screen_messages_flush();
+    phone_flush();
     ncplane_destroy(phone);
     notcurses_stop(nc);
-    contact_service_shutdown();
-    comm_service_shutdown();
+    phone_shutdown();
     settings_service_shutdown();
     hardware_cleanup();
 

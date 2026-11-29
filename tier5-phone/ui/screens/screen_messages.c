@@ -14,6 +14,7 @@
 #include "ui-ipcs/storage_ipc.h"
 #include "country_codes.h"
 #include "ui.h"
+#include "phone.h"
 
 typedef enum {
     MSG_INBOX,     /* thread list: one row per conversation */
