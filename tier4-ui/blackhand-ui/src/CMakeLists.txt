@@ -18,7 +18,6 @@ add_executable(blackhand-ui
   screens/screen_calls.c
   screens/screen_messages.c
   screens/screen_contacts.c
-  screens/screen_voice_memo.c
   screens/screen_notes.c
   screens/screen_theme.c
   screens/screen_gps.c
@@ -28,7 +27,6 @@ add_executable(blackhand-ui
   services/draft_service.c
   services/file_store.c
   services/notes_service.c
-  services/voice_memo_service.c
   services/contacts_service.c
   services/comm_service.c
   services/multitap_service.c
