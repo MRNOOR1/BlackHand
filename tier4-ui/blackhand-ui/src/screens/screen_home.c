@@ -50,7 +50,6 @@ static void draw_hand_white(struct ncplane *phone, unsigned rows, unsigned cols)
 
     ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "HAND WHITE MODE");
     ghost_text(phone, CONTENT_START_ROW + 4, CONTENT_COL, theme_text_primary(), tbuf);
-    ghost_text(phone, CONTENT_START_ROW + 6, CONTENT_COL, theme_text_muted(), "GPS: NO VERIFIED FIX");
     ghost_text(phone, CONTENT_START_ROW + 7, CONTENT_COL, theme_text_muted(), "");
 
     if (hw_pin_prompt) {
