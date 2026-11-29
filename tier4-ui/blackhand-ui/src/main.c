@@ -711,7 +711,6 @@ int main(void) {
     ncplane_destroy(phone);
     notcurses_stop(nc);
     phone_shutdown();
-    settings_service_shutdown();
     hardware_cleanup();
 
     return 0;
