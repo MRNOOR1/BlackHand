@@ -94,8 +94,11 @@ Runs tiers 1–3 first, then:
 | Auto-lock | leave it alone for 60 s | the lock screen |
 | Settings kept | turn dark mode on, `ssh root@<ip> reboot` | still dark after the reboot |
 
+Passed on the device 2026-11-29 at `e5ac60b`: 13/13, 6/6, 6/6 and 6/6, and by
+hand: auto-lock, lock and unlock, a quick PIN (95 ms measured), dark mode. The
+keys were driven over SSH (`bh-session`); the board's own keypad is still to try.
+
 ## Known issues
-- Not yet verified on the device.
 - The status strip's signal and battery are fixed placeholders (3 bars, 75 %):
   there is no battery gauge driver, and the strip doesn't read the modem.
 - Screens make synchronous IPC calls while drawing, so a slow daemon freezes the UI.
