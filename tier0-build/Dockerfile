@@ -2,6 +2,9 @@ FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# cmake, libevent-dev (for tmux below), libnotcurses-dev, libssl-dev and
+# pkg-config are only for make test: they build and run the UI on this
+# Linux host. Buildroot builds the device's own copies.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
@@ -10,16 +13,21 @@ RUN apt-get update \
         build-essential \
         ca-certificates \
         ccache \
+        cmake \
         cpio \
         file \
         flex \
         git \
         gawk \
         gzip \
+        libevent-dev \
         libncurses-dev \
+        libnotcurses-dev \
+        libssl-dev \
         locales \
         make \
         patch \
+        pkg-config \
         python3 \
         python3-pexpect \
         rsync \
@@ -29,6 +37,15 @@ RUN apt-get update \
         wget \
         xz-utils \
     && rm -rf /var/lib/apt/lists/*
+
+# make test runs the UI in tmux 3.3a, the version on the device. Ubuntu's
+# 3.4 answers a start-up query in a way notcurses can't parse, and the UI
+# never starts (see tier2-display/README.md).
+RUN wget -q https://github.com/tmux/tmux/releases/download/3.3a/tmux-3.3a.tar.gz \
+    && echo "e4fd347843bd0772c4f48d6dde625b0b109b7a380ff15db21e97c11a4dcdf93f  tmux-3.3a.tar.gz" | sha256sum -c \
+    && tar xzf tmux-3.3a.tar.gz && cd tmux-3.3a \
+    && ./configure --prefix=/usr/local > /dev/null && make -j"$(nproc)" > /dev/null && make install > /dev/null \
+    && cd .. && rm -rf tmux-3.3a tmux-3.3a.tar.gz
 
 RUN locale-gen en_US.UTF-8
 ENV LANG=en_US.UTF-8
