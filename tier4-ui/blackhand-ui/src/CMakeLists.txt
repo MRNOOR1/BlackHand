@@ -13,23 +13,35 @@ add_executable(blackhand-ui
   platform/hardware.c
   screens/screen_home.c
   screens/screen_settings.c
-  screens/screen_calls.c
-  screens/screen_messages.c
-  screens/screen_contacts.c
   services/settings_service.c
   services/theme_service.c
-  services/audio_policy.c
-  services/draft_service.c
   services/file_store.c
-  services/contacts_service.c
-  services/comm_service.c
-  services/multitap_service.c
   services/pin_service.c
-  ui-ipcs/audio_ipc.c
-  ui-ipcs/modem_ipc.c
   ui-ipcs/storage_ipc.c
 )
 
+
+# tier5-phone/ui: set by blackhand-ui.mk when tier 5 is in the build.
+set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier5-phone/ui)")
+if(PHONE_UI_DIR)
+  set(PHONE_SOURCES
+    phone.c
+    screens/screen_calls.c
+    screens/screen_messages.c
+    screens/screen_contacts.c
+    services/audio_policy.c
+    services/comm_service.c
+    services/contacts_service.c
+    services/draft_service.c
+    services/multitap_service.c
+    ui-ipcs/audio_ipc.c
+    ui-ipcs/modem_ipc.c
+  )
+  list(TRANSFORM PHONE_SOURCES PREPEND ${PHONE_UI_DIR}/)
+  target_sources(blackhand-ui PRIVATE ${PHONE_SOURCES})
+  target_include_directories(blackhand-ui PRIVATE ${PHONE_UI_DIR})
+  target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_PHONE)
+endif()
 
 target_include_directories(blackhand-ui PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}

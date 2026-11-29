@@ -18,9 +18,11 @@ typedef struct {
 } menu_item;
 
 static const menu_item items[] = {
+#ifdef BLACKHAND_PHONE
     {"PHONE",    SCREEN_CALLS},
     {"SMS",      SCREEN_MESSAGES},
     {"CONTACTS", SCREEN_CONTACTS},
+#endif
     {"SETTINGS", SCREEN_SETTINGS},
 };
 static const int item_count = sizeof(items) / sizeof(items[0]);

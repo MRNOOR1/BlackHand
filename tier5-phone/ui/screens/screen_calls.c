@@ -15,6 +15,7 @@
 #include "ui-ipcs/audio_ipc.h"
 #include "country_codes.h"
 #include "ui.h"
+#include "phone.h"
 
 typedef enum {
     CALLS_LOG,
