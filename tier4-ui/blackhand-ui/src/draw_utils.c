@@ -46,7 +46,7 @@ void ghost_label_value(struct ncplane *n,
 
 /* Functional actions remain visible in every theme. */
 void ghost_softkeys(struct ncplane *n, const char *left_label, const char *right_label) {
-    bh_footer(n, NULL);
+    bh_footer(n);
     if (!left_label && !right_label) return;
     unsigned rows, cols; ncplane_dim_yx(n, &rows, &cols);
     int available = (int)cols - 2 * CONTENT_COL;

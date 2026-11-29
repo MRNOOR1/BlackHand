@@ -58,8 +58,7 @@ static void draw_border(struct ncplane *phone, int rows, int cols) {
     }
 }
 
-void draw_frame(struct ncplane *phone, int tick,
-                       const char *screen_name) {
+void draw_frame(struct ncplane *phone, int tick) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
 
@@ -74,14 +73,8 @@ void draw_frame(struct ncplane *phone, int tick,
     /* ── Double-line themed perimeter border ─────────────────────────────── */
     draw_border(phone, (int)rows, (int)cols);
 
-    /* ── Themed status strip on STATUS_ROW (row 1), never on the top
-     *    corner-bleed row. The instrument theme also uses row 2. ────────── */
+    /* ── Status strip on STATUS_ROW (row 1), never on the top
+     *    corner-bleed row, and the divider under it. ───────────────────── */
     bh_status_strip(phone, tick);
-
-    /* ── Themed divider on row 2, carrying the screen tag. The instrument
-     *    theme integrates its divider into the telemetry strip, so skip it
-     *    there to avoid a doubled rule. ─────────────────────────────────── */
-    if (!bh_divider_in_status()) {
-        bh_divider(phone, 2, bh_screen_tag(screen_name));
-    }
+    bh_divider(phone, 2);
 }

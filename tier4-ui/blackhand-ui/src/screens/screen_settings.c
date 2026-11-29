@@ -65,17 +65,6 @@ static int s_poweroff_error = 0;
 static int s_wipe_failed = 0;
 static int s_wipe_corrupt_found = 0;
 
-static void put_clipped(struct ncplane *p, int row, int col, int max_w, const char *text) {
-    if (!text || max_w <= 0) return;
-    char buf[256];
-    snprintf(buf, sizeof(buf), "%s", text);
-    if ((int)strlen(buf) > max_w) {
-        if (max_w > 3) { buf[max_w-3]='.'; buf[max_w-2]='.'; buf[max_w-1]='.'; }
-        buf[max_w] = '\0';
-    }
-    ncplane_putstr_yx(p, row, col, buf);
-}
-
 /* Returns 1 if every deletion succeeded, 0 if any item was left behind.
  * White Wipe is a data-destruction feature: a caller MUST check this and
  * tell the user, rather than reporting a clean wipe that half-happened. */
@@ -141,7 +130,7 @@ static void draw_main(struct ncplane *phone) {
     for (int i = 0; i < MAIN_ITEM_COUNT; i++) {
         int row = CONTENT_START_ROW + 3 + i;
         if (row >= footer) break;
-        bh_list_item(phone, row, CONTENT_COL, width, main_items[i], "", i == s_selected, i);
+        bh_list_item(phone, row, CONTENT_COL, width, main_items[i], "", i == s_selected);
     }
 
     ghost_softkeys(phone, "[Back]", "[Open]");
@@ -168,7 +157,7 @@ static void draw_appearance(struct ncplane *phone) {
     if (row < footer)
         bh_list_item(phone, row, CONTENT_COL, width, "DARK MODE",
                      settings_service_get_bool(SETTINGS_KEY_NIGHT_MODE) ? "ON" : "OFF",
-                     s_sub_selected == 0, 0);
+                     s_sub_selected == 0);
 
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
@@ -202,7 +191,7 @@ static void draw_security(struct ncplane *phone) {
         int row = CONTENT_START_ROW + 3 + i;
         if (row >= footer) break;
         bh_list_item(phone, row, CONTENT_COL, width, sec_labels[i], sec_meta[i],
-                     i == s_sub_selected, i);
+                     i == s_sub_selected);
     }
 
     ghost_softkeys(phone, "[Back]", "[Select]");
