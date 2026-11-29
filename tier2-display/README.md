@@ -3,7 +3,7 @@
 **Purpose:** light the SPI panel and run the tmux session `bh` that hosts the UI on
 both the panel (tty1) and SSH.
 
-**Builds on:** Tier 1 (kernel, PID 1 keeps tty1 attached, rcS runs `S30`/`S90`).
+**Builds on:** Tier 1 (kernel, rcS runs `S30-display`, the service manager runs the tty1 client).
 **Needed by:** Tier 4. The UI runs inside the `bh` session.
 
 ## What's here
@@ -13,9 +13,9 @@ both the panel (tty1) and SSH.
 | `linux.fragment` | SPI, DRM `panel-mipi-dbi`, fbdev console, gpio backlight, 8x16 font |
 | `config.txt` | `mipi-dbi-spi` overlay: 240×280, write-only, 8 MHz |
 | `S30-display` | logs fb geometry, paints the strip below the text grid, disables blanking |
-| `S90-session` | `bh-session --detached` creates the `bh` session |
+| `services.conf` | `tty1`: `bh-session --tty1`, the panel's view of the session, restarted if it exits. It first detaches any tty1 client left by a service manager that died |
 | `bh-session` | the one definition of the session (30×17). Below Tier 4 it shows the build stamp |
-| `fbfill` | fills or patterns the framebuffer, for checking the panel by eye |
+| `fbfill` | fills the whole framebuffer with one colour, for checking the panel by eye |
 
 ## Panel wiring (dev, header-wired to SPI0)
 | Pad | BCM | Pi pin |
@@ -35,19 +35,44 @@ BL 12 (active high), 240×304. It needs `dtoverlay=spi0-1cs` and `spi4-1cs`,
 because GPIO7 is SPI0 CE1. **GPIO27 is the touch INT on the carrier**, so the dev
 RST pin must change when switching. The carrier backlight (10 Ω off 3V3) will be dim.
 
-For the NV3030B fallback panel, set `BLACKHAND_PANEL_SEQUENCE` to
-`panel-nv3030b.txt` (see `blackhand-panel.mk`).
+For the NV3030B fallback panel, point `BLACKHAND_PANEL_SEQUENCE` in
+`blackhand-panel/blackhand-panel.mk` at `panel-nv3030b.txt` and rebuild.
 
 ## Tests
-- Device: `make device-test TIER=2 HOST=<ip>` checks that fb0 is bound and 240 px
-  wide, the `bh` session exists, and tty1 is attached.
-- **Gate (by eye):** `fbfill cycle` fills the whole panel with each colour, and the
-  build stamp shows on the panel. `bh-session` over SSH shows the same screen.
+### Host: `make test TIER=2`
+- Both panel sequences (`panel.txt`, `panel-nv3030b.txt`) turn into blobs, and
+  `mkpanelbin.py` re-parses its own output. A broken sequence fails here, not in
+  the kernel build.
+- `fbfill` fills a fake 240×280 XRGB8888 framebuffer (stride 960) to the last
+  byte, in B G R X order, and rejects an unknown colour.
+
+### Device: `make device-test TIER=2 HOST=<ip>`
+Runs tier 1's checks first, then:
+| Check | Pass |
+|---|---|
+| panel driver bound (fb0) | `/sys/class/graphics/fb0` exists |
+| fb0 is 240x280 | `virtual_size` is `240,280` |
+| tty1 text grid is 30x17 | `stty -F /dev/tty1 size` is `17 30` (8x16 font) |
+| tmux session bh exists | `tmux -S /run/blackhand.sock has-session -t =bh` |
+| tty1 client attached | `list-clients` shows tty1 |
+| tmux server comes back | after `kill-server`, `bh` and the tty1 client are back within 10 s |
+
+The last check restarts whatever runs in the session (from tier 4 on, the UI).
+
+### By eye
+| Check | How | Pass |
+|---|---|---|
+| Panel fills | `ssh root@<ip> fbfill cycle` | red, green, blue, white, black each fill the whole panel |
+| Session on the panel | look at the panel after boot | the build stamp (`tier=2`, `commit=`) |
+| Same session over SSH | `ssh -t root@<ip> bh-session` | the same screen; detach with Ctrl-b d |
+
+Passed on the device 2026-11-28 at `432b0b0`: 13/13 and 6/6, and all three by eye.
 
 ## Known issues
 - The fbdev exposes XRGB8888 (32 bpp, stride 960) even though RGB565 goes over the
   wire. Never hardcode framebuffer sizes.
 - The panel has rounded corners (radius ≈ 28 px). The UI keeps the outer rows as
   background only.
-- Nothing restarts the tmux server if it dies. The tty1 respawn recreates it.
+- Buildroot 2024.02 ships tmux 3.3a. notcurses (the tier 4 UI) hangs under tmux
+  3.4, so don't upgrade tmux without checking.
 - Touch (CST816D on I2C1) has no driver. That's parked above Tier 5.

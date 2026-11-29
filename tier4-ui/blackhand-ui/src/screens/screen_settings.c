@@ -9,17 +9,16 @@
 #include "ui.h"
 #include "services/settings_service.h"
 #include "services/theme_service.h"
-#include "services/contacts_service.h"
-#include "services/notes_service.h"
-#include "services/voice_memo_service.h"
-#include "services/comm_service.h"
 #include "services/pin_service.h"
+#include "ui-ipcs/storage_ipc.h"
+#ifdef BLACKHAND_PHONE
+#include "phone.h"
+#endif
 
 typedef enum {
     SETT_MODE_MAIN,
     SETT_MODE_APPEARANCE,
     SETT_MODE_SECURITY,
-    SETT_MODE_CONNECTIVITY,
     SETT_MODE_INFO,
     SETT_MODE_PIN_ENTRY,
     SETT_MODE_PIN_CHANGE,
@@ -28,18 +27,16 @@ typedef enum {
     SETT_MODE_POWEROFF_CONFIRM,
 } settings_mode_t;
 
-#define MAIN_ITEM_COUNT 5
+#define MAIN_ITEM_COUNT 4
 static const char *main_items[] = {
     SETTINGS_MAIN_ITEM_APPEARANCE,
     SETTINGS_MAIN_ITEM_SECURITY,
-    SETTINGS_MAIN_ITEM_CONNECTIVITY,
     SETTINGS_MAIN_ITEM_SYSTEM_INFO,
     "POWER OFF",
 };
 
 typedef enum {
     APP_NIGHT_MODE,
-    APP_THEME,
 } appearance_item_t;
 
 typedef enum {
@@ -63,64 +60,17 @@ static int s_wipe_yes = 0;
 static int s_poweroff_requested = 0;
 static int s_poweroff_error = 0;
 
-/* Set by wipe_phone_data(): distinguishes "some data survived the wipe"
- * (s_wipe_failed) from "everything was erased, but contacts.json had been
- * corrupt" (s_wipe_corrupt_found) — the wipe result popup needs to say
- * which happened; a corrupt file being removed is not a failed wipe. */
+/* Set when the wipe left data behind; the result popup says so. */
 static int s_wipe_failed = 0;
-static int s_wipe_corrupt_found = 0;
 
-static void put_clipped(struct ncplane *p, int row, int col, int max_w, const char *text) {
-    if (!text || max_w <= 0) return;
-    char buf[256];
-    snprintf(buf, sizeof(buf), "%s", text);
-    if ((int)strlen(buf) > max_w) {
-        if (max_w > 3) { buf[max_w-3]='.'; buf[max_w-2]='.'; buf[max_w-1]='.'; }
-        buf[max_w] = '\0';
-    }
-    ncplane_putstr_yx(p, row, col, buf);
-}
-
-/* Returns 1 if every deletion succeeded, 0 if any item was left behind.
- * White Wipe is a data-destruction feature: a caller MUST check this and
- * tell the user, rather than reporting a clean wipe that half-happened. */
+/* Returns 1 if the wipe completed, 0 if anything was left behind: a caller
+ * must tell the user, never report a wipe that half-happened. Storage erases
+ * contacts, history, the draft and settings, corrupt files included. */
 static int wipe_phone_data(void) {
-    int all_ok = 1;
-    size_t count = 0;
-    s_wipe_corrupt_found = 0;
-
-    const Contact **contacts = contact_service_list_all(&count);
-    while (count > 0 && contacts && contacts[0] && contacts[0]->id) {
-        /* contact_service_delete() only drops the cache entry on IPC
-         * success (see contacts_service.c). If the storage daemon is
-         * unreachable/slow, this call keeps failing on the SAME first
-         * contact forever — bail out rather than hang the UI thread. */
-        if (contact_service_delete(contacts[0]->id) != 0) { all_ok = 0; break; }
-        contacts = contact_service_list_all(&count);
-    }
-    /* Guaranteed final pass: this loop enumerates via contacts.list, which
-     * (correctly) refuses to fake data for a corrupt contacts.json — so a
-     * corrupt file is invisible to it and would survive the wipe. Clobber
-     * it unconditionally now; that is what an explicit factory reset is for. */
-    int contacts_rc = contact_service_wipe_all();
-    if (contacts_rc < 0) all_ok = 0;
-    else if (contacts_rc == 1) s_wipe_corrupt_found = 1;
-
-    Note **notes = notes_service_list_all(&count);
-    while (count > 0 && notes && notes[0]) {
-        if (notes_service_delete_note(notes[0]) != 0) { all_ok = 0; break; }
-        notes = notes_service_list_all(&count);
-    }
-
-    const VoiceMemo **memos = voice_memo_service_list_all(&count);
-    while (count > 0 && memos && memos[0] && memos[0]->filename) {
-        if (voice_memo_service_delete(memos[0]->filename) != 0) { all_ok = 0; break; }
-        memos = voice_memo_service_list_all(&count);
-    }
-
-    if (comm_service_reset() != 0) all_ok = 0;
-    if (screen_messages_reset_draft() != 0) all_ok = 0;
-    if (notes_service_note_count() == 0) screen_notes_reset_editor();
+    int all_ok = storage_ipc_wipe() == 0;
+#ifdef BLACKHAND_PHONE
+    if (phone_wiped() != 0) all_ok = 0;
+#endif
     if (all_ok) {
         settings_service_reset_defaults();
         if (pin_service_reset() != 0) all_ok = 0;
@@ -159,7 +109,7 @@ static void draw_main(struct ncplane *phone) {
     for (int i = 0; i < MAIN_ITEM_COUNT; i++) {
         int row = CONTENT_START_ROW + 3 + i;
         if (row >= footer) break;
-        bh_list_item(phone, row, CONTENT_COL, width, main_items[i], "", i == s_selected, i);
+        bh_list_item(phone, row, CONTENT_COL, width, main_items[i], "", i == s_selected);
     }
 
     ghost_softkeys(phone, "[Back]", "[Open]");
@@ -180,20 +130,13 @@ static void draw_appearance(struct ncplane *phone) {
     for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
         ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
 
-    int total = 2;
-    if (s_sub_selected >= total) s_sub_selected = total - 1;
-    if (s_sub_selected < 0) s_sub_selected = 0;
+    s_sub_selected = APP_NIGHT_MODE;
 
     int row = CONTENT_START_ROW + 4;
     if (row < footer)
         bh_list_item(phone, row, CONTENT_COL, width, "DARK MODE",
                      settings_service_get_bool(SETTINGS_KEY_NIGHT_MODE) ? "ON" : "OFF",
-                     s_sub_selected == 0, 0);
-
-    row = CONTENT_START_ROW + 5;
-    if (row < footer)
-        bh_list_item(phone, row, CONTENT_COL, width, "THEMES", "OPEN",
-                     s_sub_selected == 1, 1);
+                     s_sub_selected == 0);
 
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
@@ -227,33 +170,10 @@ static void draw_security(struct ncplane *phone) {
         int row = CONTENT_START_ROW + 3 + i;
         if (row >= footer) break;
         bh_list_item(phone, row, CONTENT_COL, width, sec_labels[i], sec_meta[i],
-                     i == s_sub_selected, i);
+                     i == s_sub_selected);
     }
 
     ghost_softkeys(phone, "[Back]", "[Select]");
-}
-
-static void draw_connectivity(struct ncplane *phone) {
-    unsigned rows, cols;
-    ncplane_dim_yx(phone, &rows, &cols);
-    int width = INNER_WIDTH(cols);
-    (void)rows;
-
-    ncplane_set_fg_rgb(phone, theme_text_primary());
-    ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "CONNECTIVITY");
-
-    ncplane_set_fg_rgb(phone, theme_text_muted());
-    const char *rule = theme_rule_glyph();
-    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
-        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
-
-    s_sub_selected = 0;
-    int row = CONTENT_START_ROW + 3;
-    bh_list_item(phone, row, CONTENT_COL, width, "BLUETOOTH",
-                 settings_service_get_bool(SETTINGS_KEY_BLUETOOTH) ? "ON" : "OFF", 1, 0);
-
-    ghost_softkeys(phone, "[Back]", "[Open]");
 }
 
 static void draw_info(struct ncplane *phone) {
@@ -273,9 +193,9 @@ static void draw_info(struct ncplane *phone) {
 
     int row = CONTENT_START_ROW + 3;
     ghost_label_value(phone, row,     CONTENT_COL, CONTENT_COL + 12, "MODEL", "BlackHand OS");
-    ghost_label_value(phone, row + 1, CONTENT_COL, CONTENT_COL + 12, "VERSION", "Phase 2.0");
-    ghost_label_value(phone, row + 2, CONTENT_COL, CONTENT_COL + 12, "PLATFORM", "RPi4");
-    ghost_label_value(phone, row + 3, CONTENT_COL, CONTENT_COL + 12, "DISPLAY", "240x304");
+    ghost_label_value(phone, row + 1, CONTENT_COL, CONTENT_COL + 12, "VERSION", "Phase 1");
+    ghost_label_value(phone, row + 2, CONTENT_COL, CONTENT_COL + 12, "PLATFORM", "CM4");
+    ghost_label_value(phone, row + 3, CONTENT_COL, CONTENT_COL + 12, "DISPLAY", "240x280");
 
     ghost_softkeys(phone, "[Back]", "");
 }
@@ -314,19 +234,14 @@ static void draw_pin_entry(struct ncplane *phone) {
 static void draw_wipe_confirm(struct ncplane *phone) {
     ghost_text(phone, CONTENT_START_ROW, CONTENT_COL, theme_text_primary(), "WIPE PRIVATE DATA");
     ghost_text(phone, CONTENT_START_ROW + 1, CONTENT_COL, theme_text_muted(), "Contacts, SMS, calls");
-    ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "Notes, memos, prefs");
-    ghost_text(phone, CONTENT_START_ROW + 3, CONTENT_COL, theme_text_muted(), "Music/BT kept");
+    ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "Settings and PIN");
     ghost_text(phone, CONTENT_START_ROW + 5, CONTENT_COL, theme_text_primary(),
                s_wipe_yes ? "Cancel   > ERASE" : "> Cancel   Erase");
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
 
-/* Shown whenever the wipe result needs explaining rather than just
- * silently returning home: either it stopped partway (storage IPC failure
- * mid-delete, s_wipe_failed) or it fully succeeded but found a corrupt
- * contacts.json along the way (s_wipe_corrupt_found). Either way, say so
- * explicitly rather than letting the caller assume a clean, unremarkable
- * wipe happened. */
+/* Shown when the wipe stopped partway, so the user never assumes a clean
+ * wipe that half-happened. */
 static void draw_wipe_result(struct ncplane *phone) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
@@ -339,21 +254,10 @@ static void draw_wipe_result(struct ncplane *phone) {
     if (left < UI_POPUP_MIN_LEFT) left = UI_POPUP_MIN_LEFT;
 
     ghost_fill_rect(phone, top, left, h, w, ' ', theme_text_primary(), theme_bg());
-    if (s_wipe_failed) {
-        ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_primary(), "WIPE INCOMPLETE");
-        ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_muted(), "some data remains");
-    } else {
-        /* Wipe fully succeeded, but contacts.json had been corrupt — the
-         * per-contact loop above could never see it, so the guaranteed
-         * final pass erased it directly. Tell the user, don't just erase
-         * it silently: they should know their old contacts were unreadable. */
-        ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_primary(), "WIPE COMPLETE");
-        ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_muted(), "bad data removed");
-    }
+    ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
+               theme_text_primary(), "WIPE INCOMPLETE");
+    ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
+               theme_text_muted(), "some data remains");
     ghost_softkeys(phone, "", "[OK]");
 }
 
@@ -362,7 +266,6 @@ void screen_settings_draw(struct ncplane *phone) {
         case SETT_MODE_MAIN:         draw_main(phone); break;
         case SETT_MODE_APPEARANCE:   draw_appearance(phone); break;
         case SETT_MODE_SECURITY:     draw_security(phone); break;
-        case SETT_MODE_CONNECTIVITY: draw_connectivity(phone); break;
         case SETT_MODE_INFO:         draw_info(phone); break;
         case SETT_MODE_PIN_ENTRY:
         case SETT_MODE_PIN_CHANGE:
@@ -506,7 +409,7 @@ screen_id screen_settings_input(uint32_t key) {
             case KEY_ACTION_PRIMARY:         /* A = confirm the highlighted choice */
                 if (s_wipe_yes) {
                     s_wipe_failed = (wipe_phone_data() == 0);
-                    if (s_wipe_failed || s_wipe_corrupt_found) {
+                    if (s_wipe_failed) {
                         mode = SETT_MODE_WIPE_RESULT;
                         return SCREEN_SETTINGS;
                     }
@@ -525,31 +428,18 @@ screen_id screen_settings_input(uint32_t key) {
     }
 
     if (mode == SETT_MODE_APPEARANCE) {
-        int total = 2;
         switch (key) {
-            case NCKEY_UP:
-                if (s_sub_selected > 0) s_sub_selected--;
-                return SCREEN_SETTINGS;
-            case NCKEY_DOWN:
-                if (s_sub_selected < total - 1) s_sub_selected++;
-                return SCREEN_SETTINGS;
             case NCKEY_ENTER:
             case '\n':
-            case KEY_SOFT_RIGHT_ACTION:      /* E = enter submenu (Themes) */
+            case KEY_SOFT_RIGHT_ACTION:      /* E = select / toggle */
             case KEY_ACTION_PRIMARY:         /* A = select / toggle */
-                if (s_sub_selected == APP_NIGHT_MODE) {
-                    settings_service_toggle_by_key(SETTINGS_KEY_NIGHT_MODE);
-                    theme_service_sync_from_settings();
-                } else if (s_sub_selected == APP_THEME) {
-                    return SCREEN_THEME;
-                }
+                settings_service_toggle_by_key(SETTINGS_KEY_NIGHT_MODE);
+                theme_service_sync_from_settings();
                 return SCREEN_SETTINGS;
-            case KEY_ACTION_SECONDARY:       /* D = reset to default (where applicable) */
-                if (s_sub_selected == APP_NIGHT_MODE) {
-                    settings_service_set_bool(SETTINGS_KEY_NIGHT_MODE,
-                                              SETTINGS_DEFAULT_NIGHT_MODE);
-                    theme_service_sync_from_settings();
-                }
+            case KEY_ACTION_SECONDARY:       /* D = reset to default */
+                settings_service_set_bool(SETTINGS_KEY_NIGHT_MODE,
+                                          SETTINGS_DEFAULT_NIGHT_MODE);
+                theme_service_sync_from_settings();
                 return SCREEN_SETTINGS;
             case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
                 mode = SETT_MODE_MAIN;
@@ -601,23 +491,6 @@ screen_id screen_settings_input(uint32_t key) {
         }
     }
 
-    if (mode == SETT_MODE_CONNECTIVITY) {
-        switch (key) {
-            case NCKEY_ENTER:
-            case '\n':
-            case KEY_SOFT_RIGHT_ACTION:      /* E = enter submenu (Bluetooth) */
-            case KEY_ACTION_PRIMARY:         /* A = select */
-                return SCREEN_BLUETOOTH;
-            case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
-                mode = SETT_MODE_MAIN;
-                return SCREEN_SETTINGS;
-            /* D = reset has nothing applicable here (Bluetooth toggles live in
-             * the Bluetooth screen), so it is a no-op. */
-            default:
-                return SCREEN_SETTINGS;
-        }
-    }
-
     if (mode == SETT_MODE_INFO) {
         switch (key) {
             case KEY_SOFT_LEFT_ACTION:
@@ -645,9 +518,8 @@ screen_id screen_settings_input(uint32_t key) {
             switch (s_selected) {
                 case 0: mode = SETT_MODE_APPEARANCE; break;
                 case 1: mode = SETT_MODE_SECURITY; break;
-                case 2: mode = SETT_MODE_CONNECTIVITY; break;
-                case 3: mode = SETT_MODE_INFO; break;
-                case 4: mode = SETT_MODE_POWEROFF_CONFIRM; s_poweroff_error = 0; break;
+                case 2: mode = SETT_MODE_INFO; break;
+                case 3: mode = SETT_MODE_POWEROFF_CONFIRM; s_poweroff_error = 0; break;
             }
             return SCREEN_SETTINGS;
         case KEY_SOFT_LEFT_ACTION:       /* Q = back a level (to Home) */

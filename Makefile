@@ -1,7 +1,7 @@
 # Black Hand OS. Tiers stack: building TIER=N includes tiers 0..N.
 #
 #   make image TIER=N              image with tiers 0..N -> output/tierN-sdcard.img
-#   make test TIER=N               host tests for tiers 0..N
+#   make test TIER=N               host tests for tiers 0..N, in the build container (Linux, like the device)
 #   make device-test TIER=N HOST=ip  on-device checks for tiers 1..N over SSH
 #   make shell                     shell in the build container
 #
@@ -20,8 +20,11 @@ TIER_DIRS = $(foreach t,$(shell seq 0 $(TIER)),$(wildcard tier$(t)-*))
 image: docker
 	$(DOCKER_RUN) tier0-build/build.sh $(TIER)
 
-test:
-	@set -e; for d in $(TIER_DIRS); do echo "== $$d"; $(MAKE) -s -C $$d/tests check; done
+test: docker
+	@$(DOCKER_RUN) sh -ec 'for d in $(TIER_DIRS); do \
+		[ -f $$d/tests/Makefile ] || continue; \
+		echo "== $$d"; make -s -C $$d/tests clean check; \
+	done'
 
 device-test:
 	@test -n "$(HOST)" || { echo "usage: make device-test TIER=N HOST=<device ip>"; exit 2; }
@@ -34,4 +37,4 @@ shell: docker
 	docker run --rm -it -v blackhand-cache:/work/cache -v "$(CURDIR)":/work/blackhand $(IMAGE) bash
 
 docker:
-	docker build -q -t $(IMAGE) tier0-build
+	@docker build -q -t $(IMAGE) tier0-build > /dev/null

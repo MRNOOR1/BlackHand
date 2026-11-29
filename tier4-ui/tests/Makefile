@@ -1,24 +1,32 @@
-# Tier 4 host tests: UI services that need no screen (PIN, notes).
+# Tier 4 host tests. Never touches a real /data or /run.
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -O2
 UI = ../blackhand-ui/src
 IPC = ../../tier3-plumbing/blackhand-ipc/src
-CPPFLAGS += -I$(IPC) -I$(UI) -I$(UI)/services
-CRYPTO_CFLAGS = $(shell pkg-config --cflags libcrypto)
-CRYPTO_LIBS = $(shell pkg-config --libs libcrypto)
-BUILD_DIR = build
-BINS = $(addprefix $(BUILD_DIR)/,pin.bin notes.bin)
+LIB = $(IPC)/ipc.c $(IPC)/country_codes.c $(IPC)/cJSON.c
+B = $(abspath build)
+CRYPTO = $(shell pkg-config --cflags --libs libcrypto)
+# The UI's sources, as CMakeLists.txt lists them (tier 4 only, no phone apps).
+UI_SRCS = $(addprefix $(UI)/,$(shell sed -n '/add_executable(blackhand-ui/,/)/p' $(UI)/CMakeLists.txt | grep -o '[A-Za-z0-9_/.-]*\.c'))
 
 .PHONY: check clean
-check: $(BINS)
-	@set -e; for t in $(BINS); do "$$t"; done
+check: build/test_pin build/storage build/ui/blackhand-ui
+	rm -rf build/data build/bh-storage.sock
+	build/test_pin build/storage
+	sh ui.sh $(B)
 
-$(BUILD_DIR):
-	mkdir -p $@
-$(BUILD_DIR)/pin.bin: test_pin.c $(UI)/services/pin_service.c $(UI)/services/file_store.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(CRYPTO_CFLAGS) '-DPIN_FILE="pin.conf"' $^ $(CRYPTO_LIBS) -o $@
-$(BUILD_DIR)/notes.bin: test_notes.c $(UI)/services/notes_service.c $(UI)/services/file_store.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) '-DAPP_PATH_NOTES_DIR="notes"' $^ -o $@
+# The real storage daemon, with its data and socket in build/.
+build/storage: ../../tier3-plumbing/blackhand-storage/src/storage_service.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(IPC) -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ -o $@
+build/test_pin: test_pin.c $(UI)/services/pin_service.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(IPC) -I$(UI)/services -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ $(CRYPTO) -o $@
+# The UI with the same defines as CMakeLists.txt, talking to build/'s storage.
+build/ui/blackhand-ui: $(UI_SRCS) $(LIB)
+	mkdir -p build/ui
+	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -DIPC_RUN_DIR='"$(B)"' \
+		$^ $(shell pkg-config --libs notcurses) $(CRYPTO) -lm -o $@
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf build

@@ -12,7 +12,6 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include "cJSON.h"
-#include "ipc_framing.h"
 #include "ipc_dispatch.h"
 #include "audio_alsa.h"
 #define SOCKET_PATH "/run/bh-audio.sock"

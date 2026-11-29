@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define STORAGE_SOCK  "/run/bh-storage.sock"
+#define STORAGE_SOCK  IPC_RUN_DIR "/bh-storage.sock"
 #define RESP_SIZE     32768
 
 /* ── internals ───────────────────────────────────────────────────────────── */
@@ -110,26 +110,6 @@ int storage_ipc_contacts_delete(const char *number)
     return request_ok(req);
 }
 
-/* White Wipe only: unconditionally empties contacts.json, including a
- * corrupt one the normal delete-by-id loop can never see (it enumerates via
- * contacts.list). Returns -1 on failure, 0 on a clean wipe, 1 if the file
- * had been corrupt (now erased) — the caller must tell the user. */
-int storage_ipc_contacts_clear(void)
-{
-    char resp[256];
-    if (ipc_request(STORAGE_SOCK,
-                    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"contacts.clear\"}",
-                    resp, sizeof(resp)) != IPC_OK) return -1;
-    cJSON *root = cJSON_Parse(resp);
-    if (!root) return -1;
-    cJSON *result = cJSON_GetObjectItem(root, "result");
-    int rc = -1;
-    if (cJSON_IsString(result))
-        rc = (strcmp(result->valuestring, "wiped_corrupt") == 0) ? 1 : 0;
-    cJSON_Delete(root);
-    return rc;
-}
-
 int storage_ipc_sms_threads(char *buf, int buf_size)
 {
     char req[128];
@@ -187,48 +167,6 @@ int storage_ipc_calls_recent(int limit, char *buf, int buf_size)
     return request_array(req, buf, buf_size);
 }
 
-int storage_ipc_settings_get_str(const char *key, char *buf, int buf_size)
-{
-    if (!key || !buf || buf_size <= 0) return -1;
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "key", key);
-    char req[256];
-    if (rpc("settings.get", p, req, sizeof(req)) != 0) return -1;
-
-    char resp[2048];
-    if (ipc_request(STORAGE_SOCK, req, resp, sizeof(resp)) != IPC_OK) return -1;
-    cJSON *root = cJSON_Parse(resp);
-    if (!root) return -1;
-    cJSON *result = cJSON_GetObjectItem(root, "result");
-    int rc = -1;
-    if (cJSON_IsString(result)) {
-        if ((int)strlen(result->valuestring) >= buf_size) {
-            cJSON_Delete(root);
-            return -1;
-        }
-        snprintf(buf, (size_t)buf_size, "%s", result->valuestring);
-        rc = 0;
-    }
-    cJSON_Delete(root);
-    return rc;
-}
-
-int storage_ipc_settings_set_str(const char *key, const char *value)
-{
-    if (!key || !value) return -1;
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "key", key);
-    cJSON_AddStringToObject(p, "value", value);
-    char req[512];
-    if (rpc("settings.set", p, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
-}
-
-int storage_ipc_history_clear(void)
-{
-    return request_ok("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"history.clear\"}");
-}
-
 int storage_ipc_contacts_update(const char *original, const char *name, const char *number)
 {
     if (!original || !name || !number) return -1;
@@ -239,4 +177,37 @@ int storage_ipc_contacts_update(const char *original, const char *name, const ch
     char req[1024];
     if (rpc("contacts.save", p, req, sizeof(req)) != 0) return -1;
     return request_ok(req);
+}
+
+/* settings.get returns the whole group; this takes one string from it. */
+int storage_ipc_settings_get_str(const char *group, const char *key, char *buf, int buf_size)
+{
+    if (!group || !key || !buf || buf_size <= 0) return -1;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "group", group);
+    cJSON *settings = ipc_call("storage", "settings.get", p, NULL);
+    cJSON *value = cJSON_GetObjectItem(settings, key);
+    int rc = cJSON_IsString(value) && (int)strlen(value->valuestring) < buf_size ? 0 : -1;
+    if (rc == 0) snprintf(buf, (size_t)buf_size, "%s", value->valuestring);
+    cJSON_Delete(settings);
+    return rc;
+}
+
+int storage_ipc_settings_set_str(const char *group, const char *key, const char *value)
+{
+    if (!group || !key || !value) return -1;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "group", group);
+    cJSON_AddStringToObject(p, "key", key);
+    cJSON_AddStringToObject(p, "value", value);
+    int err;
+    cJSON_Delete(ipc_call("storage", "settings.set", p, &err));
+    return err == IPC_OK ? 0 : -1;
+}
+
+int storage_ipc_wipe(void)
+{
+    int err;
+    cJSON_Delete(ipc_call("storage", "storage.wipe", NULL, &err));
+    return err == IPC_OK ? 0 : -1;
 }

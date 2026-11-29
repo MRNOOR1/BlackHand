@@ -81,6 +81,17 @@ while IFS= read -r line; do
 done < <(grep -h '^BR2_' "${TIERS[@]/%//buildroot.fragment}" 2>/dev/null)
 [ "$missing" -eq 0 ] || exit 1
 
+# Buildroot never deletes from target/, so a file removed from an overlay or
+# a package dropped from a fragment would stay in the image. Start target/
+# empty every build: packages are reinstalled, not recompiled.
+# host-gcc-final also installs the toolchain's runtime libraries there.
+rm -rf "$OUT/target"
+find "$OUT/build" -name .stamp_target_installed -delete 2>/dev/null || true
+rm -f "$OUT"/build/host-gcc-final-*/.stamp_host_installed
+# Our own packages are always rebuilt from the tree (seconds): Buildroot
+# never rebuilds a local package when its source changed.
+rm -rf "$OUT"/build/blackhand-*
+
 make -C "$BR" O="$OUT"
 
 mkdir -p "$REPO/output"

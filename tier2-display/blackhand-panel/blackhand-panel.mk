@@ -3,7 +3,7 @@
 #
 # The kernel resolves CONFIG_EXTRA_FIRMWARE_DIR="firmware" against its own
 # source tree, so the blob is generated straight into $(LINUX_DIR)/firmware.
-# To try the NV3030B fallback, point PANEL_SEQUENCE at panel-nv3030b.txt.
+# To try the NV3030B fallback, point BLACKHAND_PANEL_SEQUENCE at panel-nv3030b.txt.
 ################################################################################
 
 BLACKHAND_PANEL_DIR = $(BR2_EXTERNAL_BLACKHAND_PATH)/tier2-display/blackhand-panel
