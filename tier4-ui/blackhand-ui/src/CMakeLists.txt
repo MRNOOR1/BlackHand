@@ -18,7 +18,6 @@ add_executable(blackhand-ui
   screens/screen_calls.c
   screens/screen_messages.c
   screens/screen_contacts.c
-  screens/screen_theme.c
   services/settings_service.c
   services/theme_service.c
   services/audio_policy.c

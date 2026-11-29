@@ -15,10 +15,6 @@ bool settings_service_get_bool(const char *key);
 void settings_service_set_bool(const char *key, bool enabled);
 void settings_service_toggle_by_key(const char *key);
 
-int settings_service_theme_count(void);
-const char *settings_service_theme_label(int index);
-int settings_service_get_light_theme(void);
-void settings_service_set_light_theme(int index);
 void settings_service_reset_defaults(void);
 int settings_service_get_volume(void);
 void settings_service_set_volume(int value);

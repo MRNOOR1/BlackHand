@@ -35,7 +35,6 @@ static const char *main_items[] = {
 
 typedef enum {
     APP_NIGHT_MODE,
-    APP_THEME,
 } appearance_item_t;
 
 typedef enum {
@@ -163,20 +162,13 @@ static void draw_appearance(struct ncplane *phone) {
     for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
         ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
 
-    int total = 2;
-    if (s_sub_selected >= total) s_sub_selected = total - 1;
-    if (s_sub_selected < 0) s_sub_selected = 0;
+    s_sub_selected = APP_NIGHT_MODE;
 
     int row = CONTENT_START_ROW + 4;
     if (row < footer)
         bh_list_item(phone, row, CONTENT_COL, width, "DARK MODE",
                      settings_service_get_bool(SETTINGS_KEY_NIGHT_MODE) ? "ON" : "OFF",
                      s_sub_selected == 0, 0);
-
-    row = CONTENT_START_ROW + 5;
-    if (row < footer)
-        bh_list_item(phone, row, CONTENT_COL, width, "THEMES", "OPEN",
-                     s_sub_selected == 1, 1);
 
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
@@ -484,31 +476,18 @@ screen_id screen_settings_input(uint32_t key) {
     }
 
     if (mode == SETT_MODE_APPEARANCE) {
-        int total = 2;
         switch (key) {
-            case NCKEY_UP:
-                if (s_sub_selected > 0) s_sub_selected--;
-                return SCREEN_SETTINGS;
-            case NCKEY_DOWN:
-                if (s_sub_selected < total - 1) s_sub_selected++;
-                return SCREEN_SETTINGS;
             case NCKEY_ENTER:
             case '\n':
-            case KEY_SOFT_RIGHT_ACTION:      /* E = enter submenu (Themes) */
+            case KEY_SOFT_RIGHT_ACTION:      /* E = select / toggle */
             case KEY_ACTION_PRIMARY:         /* A = select / toggle */
-                if (s_sub_selected == APP_NIGHT_MODE) {
-                    settings_service_toggle_by_key(SETTINGS_KEY_NIGHT_MODE);
-                    theme_service_sync_from_settings();
-                } else if (s_sub_selected == APP_THEME) {
-                    return SCREEN_THEME;
-                }
+                settings_service_toggle_by_key(SETTINGS_KEY_NIGHT_MODE);
+                theme_service_sync_from_settings();
                 return SCREEN_SETTINGS;
-            case KEY_ACTION_SECONDARY:       /* D = reset to default (where applicable) */
-                if (s_sub_selected == APP_NIGHT_MODE) {
-                    settings_service_set_bool(SETTINGS_KEY_NIGHT_MODE,
-                                              SETTINGS_DEFAULT_NIGHT_MODE);
-                    theme_service_sync_from_settings();
-                }
+            case KEY_ACTION_SECONDARY:       /* D = reset to default */
+                settings_service_set_bool(SETTINGS_KEY_NIGHT_MODE,
+                                          SETTINGS_DEFAULT_NIGHT_MODE);
+                theme_service_sync_from_settings();
                 return SCREEN_SETTINGS;
             case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
                 mode = SETT_MODE_MAIN;

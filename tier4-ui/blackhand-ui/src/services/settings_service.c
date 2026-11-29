@@ -20,26 +20,8 @@ static setting_item_t g_items[] = {
     { SETTINGS_KEY_AUX_INPUT,  SETTINGS_LABEL_AUX_INPUT,  SETTINGS_DEFAULT_AUX_INPUT,  SETTINGS_DEFAULT_AUX_INPUT  },
 };
 
-/* Theme ids — must match k_themes[] order in theme_service.c (spec §5). */
-static const char *g_themes[] = {
-    "AMBER-LEDGER",
-    "PHOSPHOR-INDEX",
-    "REDLINE-MONO",
-    "VALE-SIGNAL",
-    "RUSHNYK",
-    "THERMAL-INDEX",
-    "INSTRUMENT",
-    "BOOT-RITE",
-    "BLUEPRINT",
-    "DOSSIER",
-    "ONE-BIT",
-    "POLAR-NIGHT",
-};
-
 static const int g_item_count = (int)(sizeof(g_items) / sizeof(g_items[0]));
-static const int g_theme_count = (int)(sizeof(g_themes) / sizeof(g_themes[0]));
 static const char *SETTINGS_FILE = APP_PATH_SETTINGS_FILE;
-static int g_light_theme = SETTINGS_DEFAULT_THEME_INDEX;
 static int g_volume = SETTINGS_DEFAULT_VOLUME;
 static int g_brightness = SETTINGS_DEFAULT_BRIGHTNESS;
 static int g_timeout_sec = SETTINGS_DEFAULT_TIMEOUT_SEC;
@@ -63,12 +45,6 @@ static void settings_service_load(void) {
         int enabled;
         if (sscanf(line, "%63[^=]=%d", key, &enabled) != 2) continue;
 
-        if (strcmp(key, SETTINGS_KEY_LIGHT_THEME) == 0) {
-            if (enabled >= 0 && enabled < g_theme_count) {
-                g_light_theme = enabled;
-            }
-            continue;
-        }
         if (strcmp(key, SETTINGS_KEY_VOLUME) == 0) {
             if (enabled < SETTINGS_MIN_VOLUME) enabled = SETTINGS_MIN_VOLUME;
             if (enabled > SETTINGS_MAX_VOLUME) enabled = SETTINGS_MAX_VOLUME;
@@ -111,7 +87,6 @@ static void settings_service_save(void) {
     for (int i = 0; i < g_item_count; i++) {
         fprintf(f, "%s=%d\n", g_items[i].key, g_items[i].enabled ? 1 : 0);
     }
-    fprintf(f, "%s=%d\n", SETTINGS_KEY_LIGHT_THEME, g_light_theme);
     fprintf(f, "%s=%d\n", SETTINGS_KEY_VOLUME, g_volume);
     fprintf(f, "%s=%d\n", SETTINGS_KEY_BRIGHTNESS, g_brightness);
     fprintf(f, "%s=%d\n", SETTINGS_KEY_TIMEOUT_SEC, g_timeout_sec);
@@ -168,30 +143,10 @@ void settings_service_set_bool(const char *key, bool enabled) {
     settings_service_save();
 }
 
-int settings_service_theme_count(void) {
-    return g_theme_count;
-}
-
-const char *settings_service_theme_label(int index) {
-    if (index < 0 || index >= g_theme_count) return "";
-    return g_themes[index];
-}
-
-int settings_service_get_light_theme(void) {
-    return g_light_theme;
-}
-
-void settings_service_set_light_theme(int index) {
-    if (index < 0 || index >= g_theme_count) return;
-    g_light_theme = index;
-    settings_service_save();
-}
-
 void settings_service_reset_defaults(void) {
     for (int i = 0; i < g_item_count; i++) {
         g_items[i].enabled = g_items[i].default_enabled;
     }
-    g_light_theme = SETTINGS_DEFAULT_THEME_INDEX;
     g_volume = SETTINGS_DEFAULT_VOLUME;
     g_brightness = SETTINGS_DEFAULT_BRIGHTNESS;
     g_timeout_sec = SETTINGS_DEFAULT_TIMEOUT_SEC;

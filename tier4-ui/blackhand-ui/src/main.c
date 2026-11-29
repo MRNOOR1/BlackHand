@@ -559,7 +559,6 @@ int main(void) {
             ui_dirty = 1;
         }
         if (settings_service_get_bool(SETTINGS_KEY_HAND_WHITE) && !screen_calls_is_live()) {
-            if (current_screen == SCREEN_THEME) theme_service_sync_from_settings();
             current_screen = SCREEN_HOME;
         }
         if (loop_ms - last_flush_ms >= 5000) {
@@ -577,7 +576,6 @@ int main(void) {
             case SCREEN_CALLS:    screen_name = "CALL";  break;
             case SCREEN_MESSAGES: screen_name = "MSGS";  break;
             case SCREEN_CONTACTS: screen_name = "CNTC";  break;
-            case SCREEN_THEME:    screen_name = "THEME"; break;
             default:              screen_name = "";           break;
         }
 
@@ -618,7 +616,6 @@ int main(void) {
             if (status_ok && st.has_incoming_call) {
                 screen_calls_set_incoming(st.incoming_number);
                 if (current_screen != SCREEN_CALLS) {
-                    if (current_screen == SCREEN_THEME) theme_service_sync_from_settings();
                     interrupted_screen = current_screen;
                     restore_after_call = 1;
                 }
@@ -692,7 +689,6 @@ int main(void) {
                 case SCREEN_CALLS:      screen_calls_draw(screen);      break;
                 case SCREEN_MESSAGES:   screen_messages_draw(screen);   break;
                 case SCREEN_CONTACTS:   screen_contacts_draw(screen);   break;
-                case SCREEN_THEME:      screen_theme_draw(screen);      break;
                 default:
                     ghost_text(screen, 4, 3, COL_PLACEHOLDER, TEXT_COMING_SOON);
                     ghost_text(screen, 6, 3, COL_HINT,        TEXT_GO_HOME);
@@ -801,7 +797,6 @@ int main(void) {
             case SCREEN_CALLS:      current_screen = screen_calls_input(key);      break;
             case SCREEN_MESSAGES:   current_screen = screen_messages_input(key);   break;
             case SCREEN_CONTACTS:   current_screen = screen_contacts_input(key);   break;
-            case SCREEN_THEME:      current_screen = screen_theme_input(key);      break;
             default: break;
         }
 
