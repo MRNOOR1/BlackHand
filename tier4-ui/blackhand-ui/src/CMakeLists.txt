@@ -21,7 +21,6 @@ add_executable(blackhand-ui
   draw_utils.c
   frame_renderer.c
   platform/hardware.c
-  platform/headphone_input.c
   screens/screen_home.c
   screens/screen_settings.c
   screens/screen_calls.c
@@ -46,7 +45,6 @@ add_executable(blackhand-ui
   services/multitap_service.c
   services/pin_service.c
   services/bluetooth_service.c
-  services/avrcp_service.c
   ui-ipcs/audio_ipc.c
   ui-ipcs/modem_ipc.c
   ui-ipcs/storage_ipc.c
