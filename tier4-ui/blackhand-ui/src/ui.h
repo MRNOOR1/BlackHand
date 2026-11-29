@@ -133,7 +133,6 @@ typedef enum {
     SCREEN_CALLS,       /* Phone calls screen (= 2) */
     SCREEN_MESSAGES,    /* Text messages screen (= 3) */
     SCREEN_CONTACTS,    /* Contact list screen (= 4) */
-    SCREEN_THEME,       /* Theme selection (= 8) */
 } screen_id;
 
 
@@ -225,8 +224,6 @@ int screen_contacts_is_edit_mode(void);
 
 
 
-void screen_theme_draw(struct ncplane *phone);
-screen_id screen_theme_input(uint32_t key);
 
 
 

@@ -93,9 +93,6 @@ void theme_service_sync_from_settings(void);
 
 /* the active theme ---------------------------------------------------------- */
 const bh_theme_t *theme_active(void);
-int   theme_active_index(void);
-int   theme_count(void);
-const bh_theme_t *theme_at(int index);
 
 /* token accessors (legacy names preserved for existing screens) ------------- */
 uint32_t theme_bg(void);
@@ -116,6 +113,5 @@ uint32_t theme_affirm_text(void);
 uint32_t theme_destruct_border(void);
 uint32_t theme_destruct_text(void);
 
-void theme_service_preview(int index);
 
 #endif

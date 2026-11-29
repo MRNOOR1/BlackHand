@@ -91,7 +91,6 @@
 #define SETTINGS_KEY_NIGHT_MODE  "night_mode"
 #define SETTINGS_KEY_HAND_WHITE  "hand_white"
 #define SETTINGS_KEY_AUX_INPUT   "aux_input"
-#define SETTINGS_KEY_LIGHT_THEME "light_theme"
 #define SETTINGS_KEY_VOLUME      "volume"
 #define SETTINGS_KEY_BRIGHTNESS  "brightness"
 #define SETTINGS_KEY_TIMEOUT_SEC "timeout_sec"
@@ -103,7 +102,6 @@
 #define SETTINGS_DEFAULT_NIGHT_MODE  0
 #define SETTINGS_DEFAULT_HAND_WHITE  0
 #define SETTINGS_DEFAULT_AUX_INPUT   1
-#define SETTINGS_DEFAULT_THEME_INDEX UI_DEFAULT_THEME_INDEX
 #define SETTINGS_DEFAULT_VOLUME      7
 #define SETTINGS_MIN_VOLUME          0
 #define SETTINGS_MAX_VOLUME          10
@@ -119,9 +117,6 @@
 #define SETTINGS_MAIN_ITEM_SYSTEM_INFO  "SYSTEM INFO"
 #define SETTINGS_MAIN_ITEM_COUNT        4
 
-/* ── 7. Theme registry ─────────────────────────────────────────────────── */
-#define UI_THEME_COUNT         12
-#define UI_DEFAULT_THEME_INDEX 0
 
 /* ── 8. Alarms ─────────────────────────────────────────────────────────── */
 #define ALARM_MAX_COUNT  20
