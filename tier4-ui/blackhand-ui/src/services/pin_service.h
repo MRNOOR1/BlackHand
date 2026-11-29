@@ -11,8 +11,8 @@
  *   - WHITE WIPE confirmation
  *   - PIN update
  *
- * Salted PBKDF2-SHA256 verifier is stored in /data/pin.conf.
- * Default PIN is "0000"
+ * A salted PBKDF2-SHA256 verifier is kept in storage (security.pin).
+ * Default PIN is "0000"; nothing unlocks until storage has answered.
  */
 
 void pin_service_init(void);
