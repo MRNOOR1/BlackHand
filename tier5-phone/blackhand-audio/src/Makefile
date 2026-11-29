@@ -5,7 +5,7 @@
 # Depends on blackhand-ipc (headers and static library) and alsa-lib.
 #
 # CFLAGS includes -I$(STAGING_DIR)/usr/include/blackhand so the IPC headers
-# (ipc.h, ipc_framing.h, ipc_dispatch.h, cJSON.h) can be found. Buildroot
+# (ipc.h, ipc_dispatch.h, cJSON.h) can be found. Buildroot
 # sets STAGING_DIR to the cross-compilation sysroot before invoking make.
 #
 # LIBS links against libblackhand-ipc.a (static) and libasound (shared).

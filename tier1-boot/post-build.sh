@@ -6,10 +6,10 @@ TARGET_DIR="$1"
 
 mkdir -p "${TARGET_DIR}/boot" "${TARGET_DIR}/data"
 
-# /etc/dropbear must be a real directory. Buildroot ships it as a symlink to
-# /var/run/dropbear, which dangles in TARGET_DIR (so test -L first, not -e).
-# The host key is NOT made here: S20-ssh generates it on first boot, so each
-# device gets its own key instead of every flash sharing the image's key.
+# /etc/dropbear must be a real directory on the ext4 root. Buildroot ships it
+# as a symlink to /var/run/dropbear (tmpfs), which would give the device a new
+# host key every boot; the symlink also dangles here, hence test -L. No key is
+# made at build time: dropbear -R makes one on the device, so each has its own.
 DROPBEAR_DIR="${TARGET_DIR}/etc/dropbear"
 if [ -L "${DROPBEAR_DIR}" ] || [ ! -d "${DROPBEAR_DIR}" ]; then
     rm -rf "${DROPBEAR_DIR}"

@@ -12,24 +12,10 @@
 #include "services/theme_service.h"
 
 
-/*
- * Rounded-corner safety (spi-display-bringup.md §6.3, recomputed for 10x18).
- *
- * The panel corners are rounded (~28 px radius). With the 10x18 font that is
- * 2.8 cols wide x 1.55 rows tall, so it clips only the first and last character
- * rows: on those two rows, columns 0-2 and (cols-3)..(cols-1) sit under the
- * bezel and must never carry a glyph. Rows 1..(rows-2) are full width.
- *
- * The frame draws a DOUBLE-LINE border (theme_border() colored) that mirrors
- * the glass:
- *   - Top/bottom runs and their corner turns (╔ ╗ ╚ ╝) are inset to the safe
- *     span [BORDER_CORNER_INSET, cols-1-BORDER_CORNER_INSET]; no glyph lands in
- *     an extreme corner cell.
- *   - Left/right sides (║) run only on the full-width rows 1..(rows-2), on the
- *     extreme columns, so they never touch a rounded corner cell.
- * The bottom row is thus a finished double-line edge (cols inset..), not empty
- * bleed; only the four corner cells stay background-only.
- */
+/* The panel's corners are rounded (about 28 px). On the first and last rows
+ * the outer columns sit under the bezel, so the double-line border insets its
+ * top and bottom runs and corner turns by BORDER_CORNER_INSET, and the sides
+ * run only on the rows between; the corner cells carry background only. */
 #define BORDER_CORNER_INSET 3   /* first safe column on the top/bottom rows */
 
 static void draw_border(struct ncplane *phone, int rows, int cols) {
@@ -58,8 +44,7 @@ static void draw_border(struct ncplane *phone, int rows, int cols) {
     }
 }
 
-void draw_frame(struct ncplane *phone, int tick,
-                       const char *screen_name) {
+void draw_frame(struct ncplane *phone, int tick) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
 
@@ -74,14 +59,8 @@ void draw_frame(struct ncplane *phone, int tick,
     /* ── Double-line themed perimeter border ─────────────────────────────── */
     draw_border(phone, (int)rows, (int)cols);
 
-    /* ── Themed status strip on STATUS_ROW (row 1), never on the top
-     *    corner-bleed row. The instrument theme also uses row 2. ────────── */
+    /* ── Status strip on STATUS_ROW (row 1), never on the top
+     *    corner-bleed row, and the divider under it. ───────────────────── */
     bh_status_strip(phone, tick);
-
-    /* ── Themed divider on row 2, carrying the screen tag. The instrument
-     *    theme integrates its divider into the telemetry strip, so skip it
-     *    there to avoid a doubled rule. ─────────────────────────────────── */
-    if (!bh_divider_in_status()) {
-        bh_divider(phone, 2, bh_screen_tag(screen_name));
-    }
+    bh_divider(phone, 2);
 }

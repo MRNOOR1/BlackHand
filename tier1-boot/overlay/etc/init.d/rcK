@@ -1,6 +1,0 @@
-#!/bin/sh
-echo "Shutting down..."
-killall dropbear 2>/dev/null
-kill -TERM -1 2>/dev/null
-sleep 1
-kill -KILL -1 2>/dev/null

@@ -1,14 +1,35 @@
 # Tier 1 kernel options, merged on top of bcm2711_defconfig.
-# /dev is devtmpfs only; there is no udev (nothing on the image needs hotplug).
+# /dev is devtmpfs only; there is no udev.
 CONFIG_DEVTMPFS=y
 CONFIG_DEVTMPFS_MOUNT=y
 # Console on tty3 (cmdline.txt) needs VTs.
 CONFIG_VT=y
 CONFIG_VT_CONSOLE=y
-# /boot (FAT32) is mounted for logs, ssh marker and authorized_keys.
+# /boot (FAT32): boot log copy and authorized_keys.
 CONFIG_VFAT_FS=y
 CONFIG_FAT_FS=y
 CONFIG_NLS_CODEPAGE_437=y
 CONFIG_NLS_ISO8859_1=y
 CONFIG_FW_LOADER=y
 CONFIG_MODULE_COMPRESS_NONE=y
+
+# The Pi defconfig builds ~1,800 modules (93 MB). These areas are the bulk
+# of them and nothing on the phone uses them. Staging stays: the bcm2835
+# sound driver (tier 5) lives there.
+# CONFIG_MEDIA_SUPPORT is not set
+# CONFIG_MD is not set
+# CONFIG_BT is not set
+# CONFIG_NETFILTER is not set
+# CONFIG_IP_SCTP is not set
+# CONFIG_VSOCKETS is not set
+# CONFIG_BTRFS_FS is not set
+# CONFIG_XFS_FS is not set
+# CONFIG_OCFS2_FS is not set
+# CONFIG_CIFS is not set
+# CONFIG_NFSD is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_UDF_FS is not set
+# CONFIG_UBIFS_FS is not set
+# CONFIG_REISERFS_FS is not set
+# CONFIG_NTFS3_FS is not set
+# CONFIG_F2FS_FS is not set

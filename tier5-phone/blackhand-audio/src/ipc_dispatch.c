@@ -26,7 +26,6 @@
 #include <pthread.h>
 #include <sys/stat.h>
 #include "ipc_dispatch.h"
-#include "ipc_framing.h"
 #include "cJSON.h"
 #include "audio_alsa.h"
 

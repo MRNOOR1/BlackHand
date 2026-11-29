@@ -9,7 +9,6 @@
 #include "draw_utils.h"
 #include "bh_skin.h"
 #include "services/theme_service.h"
-#include "services/mp3_service.h"
 #include "services/settings_service.h"
 #include "services/pin_service.h"
 
@@ -19,12 +18,11 @@ typedef struct {
 } menu_item;
 
 static const menu_item items[] = {
+#ifdef BLACKHAND_PHONE
     {"PHONE",    SCREEN_CALLS},
     {"SMS",      SCREEN_MESSAGES},
     {"CONTACTS", SCREEN_CONTACTS},
-    {"MUSIC",    SCREEN_MP3},
-    {"NOTES",    SCREEN_NOTES},
-    {"VOICE",    SCREEN_VOICE_MEMO},
+#endif
     {"SETTINGS", SCREEN_SETTINGS},
 };
 static const int item_count = sizeof(items) / sizeof(items[0]);
@@ -37,13 +35,6 @@ static char hw_pin_buf[8] = {0};
 static int hw_pin_len = 0;
 static char hw_pin_error[32] = {0};
 
-typedef struct { uint32_t text; uint32_t cell; int fill; } heat_row_t;
-static const heat_row_t k_heat[] = {
-    {0xF09595, 0xE24B4A, 5}, {0xFAC775, 0xEF9F27, 3}, {0xC0DD97, 0x97C459, 2},
-    {0x85B7EB, 0x378ADD, 1}, {0xC0DD97, 0x97C459, 2}, {0xFAC775, 0xEF9F27, 4},
-    {0x85B7EB, 0x378ADD, 1}, {0xC0DD97, 0x97C459, 3},
-};
-
 static void draw_hand_white(struct ncplane *phone, unsigned rows, unsigned cols)
 {
     time_t now = time(NULL);
@@ -54,7 +45,6 @@ static void draw_hand_white(struct ncplane *phone, unsigned rows, unsigned cols)
 
     ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "HAND WHITE MODE");
     ghost_text(phone, CONTENT_START_ROW + 4, CONTENT_COL, theme_text_primary(), tbuf);
-    ghost_text(phone, CONTENT_START_ROW + 6, CONTENT_COL, theme_text_muted(), "GPS: NO VERIFIED FIX");
     ghost_text(phone, CONTENT_START_ROW + 7, CONTENT_COL, theme_text_muted(), "");
 
     if (hw_pin_prompt) {
@@ -93,7 +83,6 @@ void screen_home_draw(struct ncplane *phone)
         return;
     }
 
-    const bh_theme_t *th = theme_active();
     int col     = 3;
     int width   = (int)cols - 6;
     int start   = HOME_CONTENT_START_ROW;
@@ -105,35 +94,7 @@ void screen_home_draw(struct ncplane *phone)
         if (row >= (int)rows - 3) break;
         int sel = (i == selected);
 
-        if (th->is_heat) {
-            const heat_row_t *h = &k_heat[i % (int)(sizeof(k_heat)/sizeof(k_heat[0]))];
-            char lbl[32];
-            snprintf(lbl, sizeof(lbl), "%s %s", sel ? "›" : " ", items[i].label);
-            ncplane_set_bg_rgb(phone, th->bg);
-            ncplane_set_fg_rgb(phone, h->text);
-            ncplane_putstr_yx(phone, row, col, lbl);
-            const int tiles = 5, tw = 2;
-            int sx = col + width - tiles * tw;
-            for (int k = 0; k < tiles; k++) {
-                ncplane_set_fg_rgb(phone, k < h->fill ? h->cell : 0x2C2C2A);
-                ncplane_set_bg_rgb(phone, th->bg);
-                ncplane_putstr_yx(phone, row, sx + k * tw, "██");
-            }
-        } else {
-            bh_list_item(phone, row, col, width, items[i].label, "", sel, i);
-        }
-    }
-
-    if (th->has_stamp) {
-        int sr = (int)rows - 6;
-        int sc = (int)cols - 12;
-        if (sr > start && sc > col) {
-            ncplane_set_fg_rgb(phone, 0xA32D2D);
-            ncplane_set_bg_rgb(phone, th->bg);
-            ncplane_putstr_yx(phone, sr,     sc, "┌────────┐");
-            ncplane_putstr_yx(phone, sr + 1, sc, "│ BH·OS  │");
-            ncplane_putstr_yx(phone, sr + 2, sc, "└────────┘");
-        }
+        bh_list_item(phone, row, col, width, items[i].label, "", sel);
     }
 
     ghost_softkeys(phone, NULL, NULL);
@@ -214,11 +175,8 @@ screen_id screen_home_input(uint32_t key)
     /* Q (SOFT_LEFT) falls through to default: Home has no "back", so it does
      * nothing — reserved for future quick-settings per spec. */
     default:
-        /* Number keys 1-7 are direct app shortcuts. This is the "accessible
-         * shortcut" from the spec: implemented on Home only, because making
-         * digits jump apps from inside an app would clash with dial / T9 /
-         * PIN entry. Item order matches the spec's app list exactly:
-         *   1 Phone  2 SMS  3 Contacts  4 Music  5 Notes  6 Voice  7 Settings */
+        /* Number keys open the menu items in order (1 = the first). Home
+         * only: inside an app digits are dial, multitap or PIN input. */
         if (key >= '1' && key <= '0' + item_count)
             return items[key - '1'].target;
         return SCREEN_HOME;
