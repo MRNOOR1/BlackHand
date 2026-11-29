@@ -201,6 +201,8 @@ int main(void) {
             ui_dirty     = 0;
             last_draw_ms = dnow_ms;
 
+            /* Night mode may only load once storage answers, after start-up. */
+            theme_service_sync_from_settings();
             draw_frame(screen, tick);
             switch (current_screen) {
                 case SCREEN_HOME:       screen_home_draw(screen);       break;

@@ -29,8 +29,12 @@ check "  and saved in appearance.json"         'grep -q "\"night_mode\":true" $D
 $T kill-server; ui
 key e e
 check "dark mode kept after a UI restart"      'see "DARK MODE  *ON"'
+# On boot the UI can start before storage answers: it must turn dark once it
+# does. 137;109;64 is the selection bar in dimmed amber (250;199;117 light).
+$T kill-server; kill $spid; wait $spid 2>/dev/null; ui; sleep 1; storage
+check "dark mode applied when storage answers late" 'soon "$T capture-pane -e -p | grep -q \"48;2;137;109;64m\""'
 
-key q s e a                                     # back, security > hand white
+key e s e a                                     # settings > security > hand white
 check "lock: HAND WHITE MODE"                  'see "HAND WHITE MODE"'
 key q e 1 2 3 4
 check "a wrong PIN is refused"                 'see "WRONG PIN"'
