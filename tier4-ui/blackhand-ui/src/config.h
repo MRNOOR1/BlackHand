@@ -63,7 +63,6 @@
 #define SETTINGS_PIN_POPUP_HEIGHT   7
 #define HOME_PIN_POPUP_WIDTH        28
 #define HOME_PIN_POPUP_HEIGHT       6
-#define NOTES_SAVE_POPUP_HEIGHT     7
 /* NOTE: the alarm feature was removed from the shipped tree; these constants
  * have no consumer (cleanup candidate). Widths are still capped <= 28 so they
  * cannot overflow the 30-col panel if the feature is ever revived. */

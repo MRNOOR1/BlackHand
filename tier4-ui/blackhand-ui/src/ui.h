@@ -133,7 +133,6 @@ typedef enum {
     SCREEN_CALLS,       /* Phone calls screen (= 2) */
     SCREEN_MESSAGES,    /* Text messages screen (= 3) */
     SCREEN_CONTACTS,    /* Contact list screen (= 4) */
-    SCREEN_NOTES,       /* Notes/text editor screen (= 7) */
     SCREEN_THEME,       /* Theme selection (= 8) */
     SCREEN_GPS          /* GPS location screen (= 10) */
 } screen_id;
@@ -226,9 +225,6 @@ int screen_contacts_is_edit_mode(void);
 
 
 
-void screen_notes_draw(struct ncplane *phone);
-screen_id screen_notes_input(uint32_t key);
-int screen_notes_is_edit_mode(void);
 
 void screen_theme_draw(struct ncplane *phone);
 screen_id screen_theme_input(uint32_t key);
@@ -278,7 +274,6 @@ int screen_settings_is_pin_entry_mode(void);
  *       break;
  */
 
-int screen_notes_flush(void);
 int screen_messages_flush(void);
 
 int screen_calls_is_live(void);
@@ -287,6 +282,5 @@ int screen_settings_take_poweroff_request(void);
 void screen_settings_poweroff_failed(void);
 
 int screen_messages_reset_draft(void);
-void screen_notes_reset_editor(void);
 
 #endif /* BLACKHAND_UI_H */
