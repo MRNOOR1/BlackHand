@@ -203,7 +203,6 @@
  *    COL_DEV_LABEL       0x1A1A1A    corner dev tag                        */
 
 #include "platform/hardware.h"
-#include "platform/headphone_input.h"
 #include "services/settings_service.h"
 #include "frame_renderer.h"
 #include "draw_utils.h"
@@ -215,7 +214,6 @@
 #include "services/comm_service.h"
 #include "services/pin_service.h"
 #include "services/bluetooth_service.h"
-#include "services/avrcp_service.h"
 #include "ui-ipcs/modem_ipc.h"
 #include "ui-ipcs/audio_ipc.h"
 #include "cJSON.h"
@@ -427,12 +425,10 @@ int main(void) {
     theme_service_init();
     notes_service_init();
     mp3_service_init(APP_PATH_MUSIC_DIR);
-    headphone_input_init();
     voice_memo_service_init();
     contact_service_init();
     comm_service_init();
     bluetooth_service_init();
-    avrcp_service_init();
 
     /* ── Notcurses initialisation ───────────────────────────────────────── */
     /*
@@ -899,12 +895,10 @@ int main(void) {
     screen_messages_flush();
     ncplane_destroy(phone);
     notcurses_stop(nc);
-    headphone_input_shutdown();
     mp3_service_shutdown();
     voice_memo_service_shutdown();
     contact_service_shutdown();
     comm_service_shutdown();
-    avrcp_service_shutdown();
     bluetooth_service_shutdown();
     notes_service_shutdown();
     settings_service_shutdown();
