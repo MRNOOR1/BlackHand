@@ -110,10 +110,6 @@ int storage_ipc_contacts_delete(const char *number)
     return request_ok(req);
 }
 
-/* White Wipe only: unconditionally empties contacts.json, including a
- * corrupt one the normal delete-by-id loop can never see (it enumerates via
- * contacts.list). Returns -1 on failure, 0 on a clean wipe, 1 if the file
- * had been corrupt (now erased) — the caller must tell the user. */
 int storage_ipc_sms_threads(char *buf, int buf_size)
 {
     char req[128];

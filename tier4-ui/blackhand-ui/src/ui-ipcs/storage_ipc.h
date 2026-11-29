@@ -1,22 +1,16 @@
-/*
- * storage_ipc.h — UI-side client for blackhand-storage (per-number layout).
+/* The UI's calls to blackhand-storage (tier 3). The UI reads call and SMS
+ * history, which the modem writes, and owns contact edits and settings.
  *
- * The UI is a READER of history (/data/numbers/...) and the OWNER of contact
- * edits (/data/contacts/contacts.json). It never writes call/SMS history —
- * the modem service does that on URC events.
- *
- * List-returning calls fill buf with the JSON array string from the service.
- * All return 0 on success, -1 on IPC/parse failure. contacts_list and
- * sms_list can also return -2: the daemon reached the file but could not
- * parse it (present but corrupt) — this is NOT the same as "no data" and
- * must not be shown to the user as an empty list.
- */
+ * List calls fill buf with the JSON array the service returned. All return
+ * 0 on success and -1 on an IPC or parse failure; contacts_list and sms_list
+ * also return -2 when storage reached the file but could not parse it, which
+ * is not "no data" and must not be shown as an empty list. */
 #ifndef STORAGE_IPC_H
 #define STORAGE_IPC_H
 
 int storage_ipc_ping(void);
 
-/* contacts.json — the lookup table */
+/* contacts: a name for a number */
 int storage_ipc_contacts_list(char *buf, int buf_size);
 int storage_ipc_contacts_save(const char *name, const char *number);
 int storage_ipc_contacts_delete(const char *number);

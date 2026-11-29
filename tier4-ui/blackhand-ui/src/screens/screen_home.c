@@ -175,11 +175,8 @@ screen_id screen_home_input(uint32_t key)
     /* Q (SOFT_LEFT) falls through to default: Home has no "back", so it does
      * nothing — reserved for future quick-settings per spec. */
     default:
-        /* Number keys 1-7 are direct app shortcuts. This is the "accessible
-         * shortcut" from the spec: implemented on Home only, because making
-         * digits jump apps from inside an app would clash with dial / T9 /
-         * PIN entry. Item order matches the spec's app list exactly:
-         *   1 Phone  2 SMS  3 Contacts  4 Music  5 Notes  6 Voice  7 Settings */
+        /* Number keys open the menu items in order (1 = the first). Home
+         * only: inside an app digits are dial, multitap or PIN input. */
         if (key >= '1' && key <= '0' + item_count)
             return items[key - '1'].target;
         return SCREEN_HOME;
