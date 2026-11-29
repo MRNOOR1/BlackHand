@@ -145,26 +145,9 @@ int phone_call_live(void)     { return screen_calls_is_live(); }
 int phone_flush(void)         { return screen_messages_flush(); }
 int phone_storage_error(void) { return s_storage_error; }
 
-int phone_wipe(int *corrupt_found)
+int phone_wiped(void)
 {
-    int all_ok = 1;
-    size_t count = 0;
-
-    const Contact **contacts = contact_service_list_all(&count);
-    while (count > 0 && contacts && contacts[0] && contacts[0]->id) {
-        /* contact_service_delete() only drops the cache entry on IPC
-         * success. If storage is unreachable this keeps failing on the same
-         * contact, so stop rather than hang the UI. */
-        if (contact_service_delete(contacts[0]->id) != 0) { all_ok = 0; break; }
-        contacts = contact_service_list_all(&count);
-    }
-    /* contacts.list refuses to read a corrupt contacts file, so the loop
-     * above can't see one: clear it unconditionally, as a factory reset must. */
-    int contacts_rc = contact_service_wipe_all();
-    if (contacts_rc < 0) all_ok = 0;
-    else if (contacts_rc == 1) *corrupt_found = 1;
-
-    if (comm_service_reset() != 0) all_ok = 0;
-    if (screen_messages_reset_draft() != 0) all_ok = 0;
-    return all_ok ? 0 : -1;
+    contact_service_init();   /* re-read: storage now has none */
+    comm_service_sync();
+    return screen_messages_reset_draft();
 }

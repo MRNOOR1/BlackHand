@@ -49,7 +49,7 @@ static void ensure_country(void)
     const CountryCode *tab = country_table(&n);
     s_country_idx = 0;
     char iso[8];
-    if (storage_ipc_settings_get_str("country_iso", iso, sizeof(iso)) == 0) {
+    if (storage_ipc_settings_get_str("connectivity", "country_iso", iso, sizeof(iso)) == 0) {
         for (size_t i = 0; i < n; i++)
             if (strcmp(tab[i].iso, iso) == 0) { s_country_idx = (int)i; break; }
     }
@@ -71,7 +71,7 @@ static void cycle_country(int delta)
     if (n == 0) return;
     ensure_country();
     s_country_idx = (s_country_idx + delta + (int)n) % (int)n;
-    storage_ipc_settings_set_str("country_iso", current_country()->iso);
+    storage_ipc_settings_set_str("connectivity", "country_iso", current_country()->iso);
 }
 
 static void ensure_mt(void) {

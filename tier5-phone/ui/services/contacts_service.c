@@ -108,15 +108,6 @@ int contact_service_data_corrupt(void)
  * corrupt one contact_service_delete() can never reach (it works off the
  * cache, which contacts.list — correctly — refuses to fake data for).
  * Returns -1 on failure, 0 clean, 1 if corrupt data was found and erased. */
-int contact_service_wipe_all(void)
-{
-    int rc = storage_ipc_contacts_clear();
-    if (rc < 0) return -1;
-    free_cache();
-    s_corrupt = 0;
-    return rc;
-}
-
 Contact *contact_service_create(const char *name, const char *number)
 {
     if (!number || !number[0]) return NULL;

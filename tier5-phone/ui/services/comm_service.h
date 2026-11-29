@@ -74,6 +74,5 @@ int comm_service_message_add_full(const char *sender, const char *phone,
                                    const char *body, int is_outgoing);
 int comm_service_message_delete(size_t index);
 
-int comm_service_reset(void);
 
 #endif

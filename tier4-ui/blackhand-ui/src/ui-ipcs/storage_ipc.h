@@ -20,9 +20,6 @@ int storage_ipc_ping(void);
 int storage_ipc_contacts_list(char *buf, int buf_size);
 int storage_ipc_contacts_save(const char *name, const char *number);
 int storage_ipc_contacts_delete(const char *number);
-/* White Wipe only — see storage_ipc.c. Returns -1 fail, 0 clean, 1 the
- * wiped file had been corrupt. */
-int storage_ipc_contacts_clear(void);
 
 /* SMS history */
 int storage_ipc_sms_threads(char *buf, int buf_size);
@@ -36,13 +33,14 @@ int storage_ipc_calls_delete_entry(const char *number, double ts);
 /* SMS thread deletion */
 int storage_ipc_messages_delete_thread(const char *number);
 
-/* settings.json */
-int storage_ipc_settings_get_str(const char *key, char *buf, int buf_size);
-int storage_ipc_settings_set_str(const char *key, const char *value);
+/* /data/settings/<group>.json: one string setting */
+int storage_ipc_settings_get_str(const char *group, const char *key, char *buf, int buf_size);
+int storage_ipc_settings_set_str(const char *group, const char *key, const char *value);
+
+/* Factory reset: storage erases contacts, history, the draft and settings. */
+int storage_ipc_wipe(void);
 
 #endif
 
-/* Erase persisted SMS and call history; returns failure on partial wipe. */
-int storage_ipc_history_clear(void);
 
 int storage_ipc_contacts_update(const char *original, const char *name, const char *number);
