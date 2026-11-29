@@ -137,7 +137,6 @@ typedef enum {
     SCREEN_VOICE_MEMO,  /* Voice recording screen (= 6) */
     SCREEN_NOTES,       /* Notes/text editor screen (= 7) */
     SCREEN_THEME,       /* Theme selection (= 8) */
-    SCREEN_BLUETOOTH,   /* Bluetooth manager (= 9) */
     SCREEN_GPS          /* GPS location screen (= 10) */
 } screen_id;
 
@@ -241,8 +240,6 @@ int screen_notes_is_edit_mode(void);
 void screen_theme_draw(struct ncplane *phone);
 screen_id screen_theme_input(uint32_t key);
 
-void screen_bluetooth_draw(struct ncplane *phone);
-screen_id screen_bluetooth_input(uint32_t key);
 
 void screen_gps_draw(struct ncplane *phone);
 screen_id screen_gps_input(uint32_t key);

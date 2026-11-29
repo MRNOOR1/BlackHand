@@ -213,7 +213,6 @@
 #include "services/contacts_service.h"
 #include "services/comm_service.h"
 #include "services/pin_service.h"
-#include "services/bluetooth_service.h"
 #include "ui-ipcs/modem_ipc.h"
 #include "ui-ipcs/audio_ipc.h"
 #include "cJSON.h"
@@ -428,7 +427,6 @@ int main(void) {
     voice_memo_service_init();
     contact_service_init();
     comm_service_init();
-    bluetooth_service_init();
 
     /* ── Notcurses initialisation ───────────────────────────────────────── */
     /*
@@ -593,7 +591,6 @@ int main(void) {
             case SCREEN_VOICE_MEMO: screen_name = "MEMO"; break;
             case SCREEN_NOTES:    screen_name = "NOTE";  break;
             case SCREEN_THEME:    screen_name = "THEME"; break;
-            case SCREEN_BLUETOOTH:screen_name = "CONN";  break;
             case SCREEN_GPS:      screen_name = "GPS";   break;
             default:              screen_name = "";           break;
         }
@@ -724,7 +721,6 @@ int main(void) {
                 case SCREEN_VOICE_MEMO: screen_voice_memo_draw(screen); break;
                 case SCREEN_NOTES:      screen_notes_draw(screen);      break;
                 case SCREEN_THEME:      screen_theme_draw(screen);      break;
-                case SCREEN_BLUETOOTH:  screen_bluetooth_draw(screen);  break;
                 case SCREEN_GPS:        screen_gps_draw(screen);        break;
                 default:
                     ghost_text(screen, 4, 3, COL_PLACEHOLDER, TEXT_COMING_SOON);
@@ -838,7 +834,6 @@ int main(void) {
             case SCREEN_VOICE_MEMO: current_screen = screen_voice_memo_input(key); break;
             case SCREEN_NOTES:      current_screen = screen_notes_input(key);      break;
             case SCREEN_THEME:      current_screen = screen_theme_input(key);      break;
-            case SCREEN_BLUETOOTH:  current_screen = screen_bluetooth_input(key);  break;
             case SCREEN_GPS:        current_screen = screen_gps_input(key);        break;
             default: break;
         }
@@ -899,7 +894,6 @@ int main(void) {
     voice_memo_service_shutdown();
     contact_service_shutdown();
     comm_service_shutdown();
-    bluetooth_service_shutdown();
     notes_service_shutdown();
     settings_service_shutdown();
     hardware_cleanup();

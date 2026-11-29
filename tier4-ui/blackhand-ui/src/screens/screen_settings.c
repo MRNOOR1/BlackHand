@@ -19,7 +19,6 @@ typedef enum {
     SETT_MODE_MAIN,
     SETT_MODE_APPEARANCE,
     SETT_MODE_SECURITY,
-    SETT_MODE_CONNECTIVITY,
     SETT_MODE_INFO,
     SETT_MODE_PIN_ENTRY,
     SETT_MODE_PIN_CHANGE,
@@ -28,11 +27,10 @@ typedef enum {
     SETT_MODE_POWEROFF_CONFIRM,
 } settings_mode_t;
 
-#define MAIN_ITEM_COUNT 5
+#define MAIN_ITEM_COUNT 4
 static const char *main_items[] = {
     SETTINGS_MAIN_ITEM_APPEARANCE,
     SETTINGS_MAIN_ITEM_SECURITY,
-    SETTINGS_MAIN_ITEM_CONNECTIVITY,
     SETTINGS_MAIN_ITEM_SYSTEM_INFO,
     "POWER OFF",
 };
@@ -233,29 +231,6 @@ static void draw_security(struct ncplane *phone) {
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
 
-static void draw_connectivity(struct ncplane *phone) {
-    unsigned rows, cols;
-    ncplane_dim_yx(phone, &rows, &cols);
-    int width = INNER_WIDTH(cols);
-    (void)rows;
-
-    ncplane_set_fg_rgb(phone, theme_text_primary());
-    ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "CONNECTIVITY");
-
-    ncplane_set_fg_rgb(phone, theme_text_muted());
-    const char *rule = theme_rule_glyph();
-    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
-        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
-
-    s_sub_selected = 0;
-    int row = CONTENT_START_ROW + 3;
-    bh_list_item(phone, row, CONTENT_COL, width, "BLUETOOTH",
-                 settings_service_get_bool(SETTINGS_KEY_BLUETOOTH) ? "ON" : "OFF", 1, 0);
-
-    ghost_softkeys(phone, "[Back]", "[Open]");
-}
-
 static void draw_info(struct ncplane *phone) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
@@ -362,7 +337,6 @@ void screen_settings_draw(struct ncplane *phone) {
         case SETT_MODE_MAIN:         draw_main(phone); break;
         case SETT_MODE_APPEARANCE:   draw_appearance(phone); break;
         case SETT_MODE_SECURITY:     draw_security(phone); break;
-        case SETT_MODE_CONNECTIVITY: draw_connectivity(phone); break;
         case SETT_MODE_INFO:         draw_info(phone); break;
         case SETT_MODE_PIN_ENTRY:
         case SETT_MODE_PIN_CHANGE:
@@ -601,23 +575,6 @@ screen_id screen_settings_input(uint32_t key) {
         }
     }
 
-    if (mode == SETT_MODE_CONNECTIVITY) {
-        switch (key) {
-            case NCKEY_ENTER:
-            case '\n':
-            case KEY_SOFT_RIGHT_ACTION:      /* E = enter submenu (Bluetooth) */
-            case KEY_ACTION_PRIMARY:         /* A = select */
-                return SCREEN_BLUETOOTH;
-            case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
-                mode = SETT_MODE_MAIN;
-                return SCREEN_SETTINGS;
-            /* D = reset has nothing applicable here (Bluetooth toggles live in
-             * the Bluetooth screen), so it is a no-op. */
-            default:
-                return SCREEN_SETTINGS;
-        }
-    }
-
     if (mode == SETT_MODE_INFO) {
         switch (key) {
             case KEY_SOFT_LEFT_ACTION:
@@ -645,9 +602,8 @@ screen_id screen_settings_input(uint32_t key) {
             switch (s_selected) {
                 case 0: mode = SETT_MODE_APPEARANCE; break;
                 case 1: mode = SETT_MODE_SECURITY; break;
-                case 2: mode = SETT_MODE_CONNECTIVITY; break;
-                case 3: mode = SETT_MODE_INFO; break;
-                case 4: mode = SETT_MODE_POWEROFF_CONFIRM; s_poweroff_error = 0; break;
+                case 2: mode = SETT_MODE_INFO; break;
+                case 3: mode = SETT_MODE_POWEROFF_CONFIRM; s_poweroff_error = 0; break;
             }
             return SCREEN_SETTINGS;
         case KEY_SOFT_LEFT_ACTION:       /* Q = back a level (to Home) */
