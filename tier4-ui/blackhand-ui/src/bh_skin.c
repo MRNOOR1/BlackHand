@@ -454,7 +454,6 @@ const char *bh_screen_tag(const char *s) {
     if (!strcmp(s, "CALLS"))    return "DIAL";
     if (!strcmp(s, "MESSAGES")) return "MSGS";
     if (!strcmp(s, "CONTACTS")) return "CNTC";
-    if (!strcmp(s, "NOTES"))    return "NOTE";
     if (!strcmp(s, "ALARM"))    return "WAKE";
     if (!strcmp(s, "THEME"))    return "THEM";
     return s;

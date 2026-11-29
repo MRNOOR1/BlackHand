@@ -207,7 +207,6 @@
 #include "frame_renderer.h"
 #include "draw_utils.h"
 #include "services/theme_service.h"
-#include "services/notes_service.h"
 #include "services/contacts_service.h"
 #include "services/comm_service.h"
 #include "services/pin_service.h"
@@ -420,7 +419,6 @@ int main(void) {
     settings_service_init();
     pin_service_init();
     theme_service_init();
-    notes_service_init();
     contact_service_init();
     comm_service_init();
 
@@ -565,7 +563,6 @@ int main(void) {
             current_screen = SCREEN_HOME;
         }
         if (loop_ms - last_flush_ms >= 5000) {
-            screen_notes_flush();
             screen_messages_flush();
             last_flush_ms = loop_ms;
         }
@@ -580,7 +577,6 @@ int main(void) {
             case SCREEN_CALLS:    screen_name = "CALL";  break;
             case SCREEN_MESSAGES: screen_name = "MSGS";  break;
             case SCREEN_CONTACTS: screen_name = "CNTC";  break;
-            case SCREEN_NOTES:    screen_name = "NOTE";  break;
             case SCREEN_THEME:    screen_name = "THEME"; break;
             case SCREEN_GPS:      screen_name = "GPS";   break;
             default:              screen_name = "";           break;
@@ -697,7 +693,6 @@ int main(void) {
                 case SCREEN_CALLS:      screen_calls_draw(screen);      break;
                 case SCREEN_MESSAGES:   screen_messages_draw(screen);   break;
                 case SCREEN_CONTACTS:   screen_contacts_draw(screen);   break;
-                case SCREEN_NOTES:      screen_notes_draw(screen);      break;
                 case SCREEN_THEME:      screen_theme_draw(screen);      break;
                 case SCREEN_GPS:        screen_gps_draw(screen);        break;
                 default:
@@ -808,16 +803,13 @@ int main(void) {
             case SCREEN_CALLS:      current_screen = screen_calls_input(key);      break;
             case SCREEN_MESSAGES:   current_screen = screen_messages_input(key);   break;
             case SCREEN_CONTACTS:   current_screen = screen_contacts_input(key);   break;
-            case SCREEN_NOTES:      current_screen = screen_notes_input(key);      break;
             case SCREEN_THEME:      current_screen = screen_theme_input(key);      break;
             case SCREEN_GPS:        current_screen = screen_gps_input(key);        break;
             default: break;
         }
 
         if (screen_settings_take_poweroff_request()) {
-            int notes_ok = screen_notes_flush() == 0;
-            int messages_ok = screen_messages_flush() == 0;
-            int ok = notes_ok && messages_ok;
+            int ok = screen_messages_flush() == 0;
 #ifdef __linux__
             /* BlackHand PID 1 handles SIGUSR2 directly; no telinit dependency. */
             if (ok && kill(1, SIGUSR2) == 0) shutdown_requested = 1;
@@ -852,13 +844,11 @@ int main(void) {
     /*
      * ncplane_destroy(phone) also destroys its child (screen plane).
      */
-    screen_notes_flush();
     screen_messages_flush();
     ncplane_destroy(phone);
     notcurses_stop(nc);
     contact_service_shutdown();
     comm_service_shutdown();
-    notes_service_shutdown();
     settings_service_shutdown();
     hardware_cleanup();
 

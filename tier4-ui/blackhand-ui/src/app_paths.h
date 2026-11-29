@@ -4,9 +4,6 @@
 #ifndef APP_PATH_SETTINGS_FILE
 #define APP_PATH_SETTINGS_FILE   "/data/settings.conf"
 #endif
-#ifndef APP_PATH_NOTES_DIR
-#define APP_PATH_NOTES_DIR       "/data/notes"
-#endif
 #ifndef APP_PATH_CONTACTS_DIR
 #define APP_PATH_CONTACTS_DIR    "/data/contacts"
 #endif
