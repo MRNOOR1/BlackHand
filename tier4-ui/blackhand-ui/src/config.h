@@ -84,9 +84,6 @@
 #define MENU_CURSOR       ">"
 #define MENU_CURSOR_BLANK ""
 
-/* ── 5. Storage paths (FAT-safe / read from any host) ──────────────────── */
-#include "app_paths.h"
-
 /* ── 6. Settings: keys / labels / defaults / ranges ────────────────────── */
 #define SETTINGS_KEY_NIGHT_MODE  "night_mode"
 #define SETTINGS_KEY_HAND_WHITE  "hand_white"
