@@ -15,7 +15,6 @@ add_executable(blackhand-ui
   screens/screen_settings.c
   services/settings_service.c
   services/theme_service.c
-  services/file_store.c
   services/pin_service.c
   ui-ipcs/storage_ipc.c
 )
@@ -33,6 +32,7 @@ if(PHONE_UI_DIR)
     services/comm_service.c
     services/contacts_service.c
     services/draft_service.c
+    services/file_store.c
     services/multitap_service.c
     ui-ipcs/audio_ipc.c
     ui-ipcs/modem_ipc.c
