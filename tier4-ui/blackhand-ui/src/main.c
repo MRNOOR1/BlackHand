@@ -460,14 +460,6 @@ int main(void) {
         return 1;
     }
 
-    /* ── Enable mouse/touchscreen input ─────────────────────────────── */
-    /*
-     * Without this call notcurses never delivers NCKEY_BUTTON1 events,
-     * so touchscreen taps are silently dropped.  NCMICE_ALL_EVENTS
-     * captures press, release, and motion (we filter to press only in
-     * the event loop below).
-     */
-    notcurses_mice_enable(nc, NCMICE_ALL_EVENTS);
 
     /*
      * notcurses_stdplane(nc)
@@ -714,16 +706,6 @@ int main(void) {
         }
         ui_dirty = 1;   /* input → redraw on the next loop */
 
-        /* ── Touchscreen / mouse: map tap position to a key code ─────── */
-        /*
-         * Accept NCKEY_BUTTON1 on PRESS (mouse click) or RELEASE (touch
-         * lift — Linux evdev touchscreens often only report release).
-         * Also accept any NCKEY_BUTTON* variant since some touch drivers
-         * report different button IDs.
-         */
-        if (key == NCKEY_BUTTON1 || key == NCKEY_BUTTON2 || key == NCKEY_BUTTON3) {
-            continue;
-        }
 
         key = normalize_control_key(key);
         if (key == 0) continue;
