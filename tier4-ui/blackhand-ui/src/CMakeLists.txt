@@ -30,7 +30,6 @@ add_executable(blackhand-ui
   screens/screen_voice_memo.c
   screens/screen_notes.c
   screens/screen_theme.c
-  screens/screen_bluetooth.c
   screens/screen_gps.c
   services/settings_service.c
   services/theme_service.c
@@ -44,7 +43,6 @@ add_executable(blackhand-ui
   services/comm_service.c
   services/multitap_service.c
   services/pin_service.c
-  services/bluetooth_service.c
   ui-ipcs/audio_ipc.c
   ui-ipcs/modem_ipc.c
   ui-ipcs/storage_ipc.c

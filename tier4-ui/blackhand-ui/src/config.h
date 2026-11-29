@@ -91,7 +91,6 @@
 
 /* ── 6. Settings: keys / labels / defaults / ranges ────────────────────── */
 #define SETTINGS_KEY_NIGHT_MODE  "night_mode"
-#define SETTINGS_KEY_BLUETOOTH   "bluetooth"
 #define SETTINGS_KEY_HAND_WHITE  "hand_white"
 #define SETTINGS_KEY_AUX_INPUT   "aux_input"
 #define SETTINGS_KEY_LIGHT_THEME "light_theme"
@@ -100,12 +99,10 @@
 #define SETTINGS_KEY_TIMEOUT_SEC "timeout_sec"
 
 #define SETTINGS_LABEL_NIGHT_MODE "Night Mode"
-#define SETTINGS_LABEL_BLUETOOTH  "Bluetooth"
 #define SETTINGS_LABEL_HAND_WHITE "Hand White"
 #define SETTINGS_LABEL_AUX_INPUT  "Aux Input"
 
 #define SETTINGS_DEFAULT_NIGHT_MODE  0
-#define SETTINGS_DEFAULT_BLUETOOTH   0
 #define SETTINGS_DEFAULT_HAND_WHITE  0
 #define SETTINGS_DEFAULT_AUX_INPUT   1
 #define SETTINGS_DEFAULT_THEME_INDEX UI_DEFAULT_THEME_INDEX
@@ -121,7 +118,6 @@
 
 #define SETTINGS_MAIN_ITEM_APPEARANCE   "APPEARANCE"
 #define SETTINGS_MAIN_ITEM_SECURITY     "SECURITY"
-#define SETTINGS_MAIN_ITEM_CONNECTIVITY "CONNECTIVITY"
 #define SETTINGS_MAIN_ITEM_SYSTEM_INFO  "SYSTEM INFO"
 #define SETTINGS_MAIN_ITEM_COUNT        4
 
