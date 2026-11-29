@@ -134,7 +134,6 @@ typedef enum {
     SCREEN_MESSAGES,    /* Text messages screen (= 3) */
     SCREEN_CONTACTS,    /* Contact list screen (= 4) */
     SCREEN_THEME,       /* Theme selection (= 8) */
-    SCREEN_GPS          /* GPS location screen (= 10) */
 } screen_id;
 
 
@@ -230,8 +229,6 @@ void screen_theme_draw(struct ncplane *phone);
 screen_id screen_theme_input(uint32_t key);
 
 
-void screen_gps_draw(struct ncplane *phone);
-screen_id screen_gps_input(uint32_t key);
 
 int screen_settings_is_pin_entry_mode(void);
 
