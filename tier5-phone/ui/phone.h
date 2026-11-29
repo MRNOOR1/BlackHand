@@ -20,9 +20,9 @@ screen_id phone_input(screen_id current, uint32_t key);
 int  phone_call_live(void);
 int  phone_flush(void);          /* saves the SMS draft; 0 on success */
 int  phone_storage_error(void);  /* the modem could not save history */
-/* Factory wipe of contacts, history and the draft. Returns 0 when all of it
- * went; sets *corrupt_found when a corrupt contacts file was removed. */
-int  phone_wipe(int *corrupt_found);
+/* After storage.wipe: drop the cached contacts and history, clear the SMS
+ * draft. Returns 0 on success. */
+int  phone_wiped(void);
 
 /* ── between the phone screens ─────────────────────────────────────────── */
 void screen_calls_draw(struct ncplane *phone);

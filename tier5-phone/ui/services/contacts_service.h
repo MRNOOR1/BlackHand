@@ -27,7 +27,5 @@ void contact_service_shutdown(void);
 /* 1 = contacts.json exists but is unreadable; distinct from "0 contacts". */
 int contact_service_data_corrupt(void);
 
-/* White Wipe only. Returns -1 fail, 0 clean, 1 a corrupt file was erased. */
-int contact_service_wipe_all(void);
 
 #endif

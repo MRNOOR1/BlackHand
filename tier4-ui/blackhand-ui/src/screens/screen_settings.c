@@ -10,6 +10,7 @@
 #include "services/settings_service.h"
 #include "services/theme_service.h"
 #include "services/pin_service.h"
+#include "ui-ipcs/storage_ipc.h"
 #ifdef BLACKHAND_PHONE
 #include "phone.h"
 #endif
@@ -59,22 +60,16 @@ static int s_wipe_yes = 0;
 static int s_poweroff_requested = 0;
 static int s_poweroff_error = 0;
 
-/* Set by wipe_phone_data(): distinguishes "some data survived the wipe"
- * (s_wipe_failed) from "everything was erased, but contacts.json had been
- * corrupt" (s_wipe_corrupt_found) — the wipe result popup needs to say
- * which happened; a corrupt file being removed is not a failed wipe. */
+/* Set when the wipe left data behind; the result popup says so. */
 static int s_wipe_failed = 0;
-static int s_wipe_corrupt_found = 0;
 
-/* Returns 1 if every deletion succeeded, 0 if any item was left behind.
- * White Wipe is a data-destruction feature: a caller MUST check this and
- * tell the user, rather than reporting a clean wipe that half-happened. */
+/* Returns 1 if the wipe completed, 0 if anything was left behind: a caller
+ * must tell the user, never report a wipe that half-happened. Storage erases
+ * contacts, history, the draft and settings, corrupt files included. */
 static int wipe_phone_data(void) {
-    int all_ok = 1;
-    s_wipe_corrupt_found = 0;
-
+    int all_ok = storage_ipc_wipe() == 0;
 #ifdef BLACKHAND_PHONE
-    if (phone_wipe(&s_wipe_corrupt_found) != 0) all_ok = 0;
+    if (phone_wiped() != 0) all_ok = 0;
 #endif
     if (all_ok) {
         settings_service_reset_defaults();
@@ -239,19 +234,14 @@ static void draw_pin_entry(struct ncplane *phone) {
 static void draw_wipe_confirm(struct ncplane *phone) {
     ghost_text(phone, CONTENT_START_ROW, CONTENT_COL, theme_text_primary(), "WIPE PRIVATE DATA");
     ghost_text(phone, CONTENT_START_ROW + 1, CONTENT_COL, theme_text_muted(), "Contacts, SMS, calls");
-    ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "Notes, memos, prefs");
-    ghost_text(phone, CONTENT_START_ROW + 3, CONTENT_COL, theme_text_muted(), "Music/BT kept");
+    ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "Settings and PIN");
     ghost_text(phone, CONTENT_START_ROW + 5, CONTENT_COL, theme_text_primary(),
                s_wipe_yes ? "Cancel   > ERASE" : "> Cancel   Erase");
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
 
-/* Shown whenever the wipe result needs explaining rather than just
- * silently returning home: either it stopped partway (storage IPC failure
- * mid-delete, s_wipe_failed) or it fully succeeded but found a corrupt
- * contacts.json along the way (s_wipe_corrupt_found). Either way, say so
- * explicitly rather than letting the caller assume a clean, unremarkable
- * wipe happened. */
+/* Shown when the wipe stopped partway, so the user never assumes a clean
+ * wipe that half-happened. */
 static void draw_wipe_result(struct ncplane *phone) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
@@ -264,21 +254,10 @@ static void draw_wipe_result(struct ncplane *phone) {
     if (left < UI_POPUP_MIN_LEFT) left = UI_POPUP_MIN_LEFT;
 
     ghost_fill_rect(phone, top, left, h, w, ' ', theme_text_primary(), theme_bg());
-    if (s_wipe_failed) {
-        ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_primary(), "WIPE INCOMPLETE");
-        ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_muted(), "some data remains");
-    } else {
-        /* Wipe fully succeeded, but contacts.json had been corrupt — the
-         * per-contact loop above could never see it, so the guaranteed
-         * final pass erased it directly. Tell the user, don't just erase
-         * it silently: they should know their old contacts were unreadable. */
-        ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_primary(), "WIPE COMPLETE");
-        ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
-                   theme_text_muted(), "bad data removed");
-    }
+    ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
+               theme_text_primary(), "WIPE INCOMPLETE");
+    ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
+               theme_text_muted(), "some data remains");
     ghost_softkeys(phone, "", "[OK]");
 }
 
@@ -430,7 +409,7 @@ screen_id screen_settings_input(uint32_t key) {
             case KEY_ACTION_PRIMARY:         /* A = confirm the highlighted choice */
                 if (s_wipe_yes) {
                     s_wipe_failed = (wipe_phone_data() == 0);
-                    if (s_wipe_failed || s_wipe_corrupt_found) {
+                    if (s_wipe_failed) {
                         mode = SETT_MODE_WIPE_RESULT;
                         return SCREEN_SETTINGS;
                     }

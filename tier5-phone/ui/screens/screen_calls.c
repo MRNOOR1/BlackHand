@@ -144,7 +144,7 @@ static void normalize_dial(const char *raw, char *out, size_t out_sz)
 {
     const CountryCode *cc = NULL;
     char iso[8];
-    if (storage_ipc_settings_get_str("country_iso", iso, sizeof(iso)) == 0)
+    if (storage_ipc_settings_get_str("connectivity", "country_iso", iso, sizeof(iso)) == 0)
         cc = country_by_iso(iso);
     if (phone_normalize(raw, cc, out, out_sz) != 0)
         snprintf(out, out_sz, "%s", raw);

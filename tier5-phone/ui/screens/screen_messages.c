@@ -302,7 +302,7 @@ screen_id screen_messages_input(uint32_t key)
                     {
                         const CountryCode *cc = NULL;
                         char iso[8];
-                        if (storage_ipc_settings_get_str("country_iso", iso,
+                        if (storage_ipc_settings_get_str("connectivity", "country_iso", iso,
                                                          sizeof(iso)) == 0)
                             cc = country_by_iso(iso);
                         if (phone_normalize(s_compose_number, cc,

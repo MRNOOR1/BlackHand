@@ -184,13 +184,6 @@ int comm_service_storage_ok(void) { return s_storage_ok; }
 
 void comm_service_init(void)     { comm_service_sync(); }
 void comm_service_shutdown(void) {}
-int comm_service_reset(void)
-{
-    int rc = storage_ipc_history_clear();
-    comm_service_sync();
-    return rc;
-}
-
 /* ── calls ──────────────────────────────────────────────────────────────── */
 
 size_t comm_service_call_count(void) { return s_call_count; }
