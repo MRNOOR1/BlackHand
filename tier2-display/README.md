@@ -30,8 +30,19 @@ both the panel (tty1) and SSH.
 MISO isn't connected: the panel is write-only, so there's no read-back or ID check.
 The SPI speed is capped by the level shifter (~25 MHz). It's set to 8 MHz.
 
+**These pins clash with the carrier** (its netlist, see tier 1):
+| Dev pin | On the carrier it is |
+|---|---|
+| BL, GPIO18 | the modem's power key (via Q3): a lit backlight holds it pressed |
+| DC, GPIO25 | the VOL+ button, to ground |
+| RST, GPIO27 | the touch controller's line on FPC2 |
+| CS, GPIO8 (SPI0 CE0) | the LoRa radio's chip select |
+
+So before the modem runs on this board, the panel moves to FPC2 (below).
+
 **Carrier FPC2 wiring (not active):** SPI4 with CS 4, MOSI 6, SCLK 7, RST 20, DC 21,
-BL 12 (active high), 240×304. It needs `dtoverlay=spi0-1cs` and `spi4-1cs`,
+BL 12 (active high, through Q1; GPIO12 is a PWM pin, so it can dim), 240×304. Touch
+is on I2C1 with GPIO17 and 27. It needs `dtoverlay=spi0-1cs` and `spi4-1cs`,
 because GPIO7 is SPI0 CE1. **GPIO27 is the touch INT on the carrier**, so the dev
 RST pin must change when switching. The carrier backlight (10 Ω off 3V3) will be dim.
 

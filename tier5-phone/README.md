@@ -18,13 +18,30 @@ screens are in the UI).
 | `services.conf` | starts audio, then modem |
 
 ## Hardware (blocker)
-On the current carrier, **the modem is unreachable by both routes**:
-- **UART2:** TX/RX are wired TX-to-TX. Don't enable `dtoverlay=uart2`, because two
-  outputs would fight on GPIO0.
-- **USB:** the CM4's USB never reaches the modem.
+On the current carrier, **the CM4 can't reach the modem by either route** (read
+from the carrier's netlist, see tier 1):
+- **UART2:** TX is wired to TX. The schematic labels CM4 pin 35 `UART2_TX` and pin
+  36 `UART2_RX`, but pin 35 is GPIO1 (UART2's receive) and pin 36 is GPIO0 (its
+  transmit). Don't enable `dtoverlay=uart2`: two outputs would fight on GPIO0.
+  The level shifter between them (U11, TXS0102) works both ways, so swapping the
+  two lines on either side fixes it. Software can't: UART2 is only on GPIO0/1.
+- **USB:** the USB switch (U7, FSUSB42) connects the **USB-C port** to the modem or
+  to the CM4, never the CM4 to the modem. SW1 drives it. So with SW1 in the right
+  position a computer on USB-C talks to the modem directly (which position is
+  not confirmed; a SIMCom device appears on the computer when it is).
 
 Until the board is reworked, this tier can only be checked on the host, or with
 the modem on a USB adapter wired straight to the CM4.
+
+The rest of the modem's wiring:
+| What | How |
+|---|---|
+| Power key, reset, flight mode | GPIO18, GPIO23, GPIO24, each through an N-FET (high = pressed) |
+| Supply | 4.2 V from its own regulator, always on |
+| SIM | the nano-SIM slot (CARD2); no card-detect line |
+| Antennas | main (CN5) and GNSS (CN4); the diversity pin (AUX) isn't connected. CN3 is the LoRa antenna |
+| Network LED | NETLIGHT drives LED3 |
+| Call audio | the modem's PCM bus runs a NAU8810 codec (U9): speaker CN6, earpiece CN7, mic CN8. Only the modem's own I2C bus programs the codec, so enabling it is modem configuration (AT commands), not a rework |
 
 ## Tests
 - Host: `make test TIER=5` covers modem → storage history writes, the SMS draft
@@ -43,7 +60,8 @@ the modem on a USB adapter wired straight to the CM4.
 ## Known issues
 - Dispatch is single-threaded and blocking. A slow AT command can stall modem IPC
   (capped at about 60 s).
-- Call audio routing (modem PCM/USB audio) doesn't exist. Mute (`A`) is UI-only.
+- Call audio isn't set up: the hardware path exists (modem PCM to the NAU8810
+  codec, above) but the modem isn't configured to use it. Mute (`A`) is UI-only.
 - No per-message SMS delete in the backend.
 - A failed history write can still lose an SMS (no durable retry).
 - Incoming calls don't duck other audio, and `/tmp/bh-audio-card` couples rcS to
