@@ -99,9 +99,13 @@ hand: auto-lock, lock and unlock, a quick PIN (95 ms measured), dark mode. The
 keys were driven over SSH (`bh-session`); the board's own keypad is still to try.
 
 ## Known issues
-- The status strip's signal and battery are fixed placeholders (3 bars, 75 %):
-  there is no battery gauge driver, and the strip doesn't read the modem.
+- The status strip's signal and battery are fixed placeholders (3 bars, 75 %).
+  The carrier has an INA219 battery monitor on I2C1 (a 4 mΩ shunt, R39), so a real
+  reading is possible; the strip doesn't read the modem's signal either.
 - Screens make synchronous IPC calls while drawing, so a slow daemon freezes the UI.
-- No brightness control: the backlight is plain GPIO, not PWM.
+- No brightness control. The dev panel's backlight is plain GPIO; on the carrier's
+  FPC2 it is GPIO12, a PWM pin, so dimming is possible once the panel moves there.
 - The 4-digit PIN is low entropy and doesn't encrypt `/data`.
-- The keypad W/S/A/D/Q/E mapping has not been confirmed on hardware.
+- The keypad W/S/A/D/Q/E mapping has not been confirmed on hardware. The carrier's
+  CN10 (5 V, 3.3 V, I2C1, GPIO22) looks like its connector; not confirmed.
+- POWER OFF can't cut the power: the SW6 latch keeps the board on (tier 1).
