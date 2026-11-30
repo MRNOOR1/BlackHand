@@ -1,6 +1,6 @@
-# Tier 2: check the panel came up and keep it lit.
+# Tier 2: the panel, when one is configured, and the console.
 # Sourced by /etc/init.d/rcS: say() comes from there.
-# Expected: fb0 240,280, stride 960 (XRGB8888), tty1 grid 17 30.
+# Expected with a panel: fb0 240,280, stride 960 (XRGB8888), tty1 grid 17 30.
 FB=/sys/class/graphics/fb0
 if [ -d "$FB" ]; then
     say "display: fb0 $(cat $FB/virtual_size) stride $(cat $FB/stride), tty1 grid $(stty -F /dev/tty1 size)"
@@ -8,7 +8,7 @@ if [ -d "$FB" ]; then
     # in the UI's background colour.
     fbfill 0B0B09 > /dev/null
 else
-    say "display: WARNING fb0 missing, the panel driver did not bind"
+    say "display: no panel; the UI is in tmux session bh (ssh: bh-session)"
 fi
 # Never blank the console.
 printf '\033[9;0]' > /dev/tty1

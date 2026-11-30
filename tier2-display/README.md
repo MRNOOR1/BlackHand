@@ -1,7 +1,11 @@
 # Tier 2 — Display & session
 
-**Purpose:** light the SPI panel and run the tmux session `bh` that hosts the UI on
-both the panel (tty1) and SSH.
+**Purpose:** run the tmux session `bh` that hosts the UI, seen over SSH and on a
+panel (tty1) when one is fitted.
+
+**On the carrier there is no panel for now.** The UI is driven and watched through
+`ssh -t root@<ip> bh-session`. The dev panel's wiring is out of the image because
+its pins clash with the carrier (below); a panel comes back on FPC2.
 
 **Builds on:** Tier 1 (kernel, rcS runs `S30-display`, the service manager runs the tty1 client).
 **Needed by:** Tier 4. The UI runs inside the `bh` session.
@@ -11,13 +15,17 @@ both the panel (tty1) and SSH.
 |---|---|
 | `blackhand-panel/` | `panel.txt` → `panel.bin`, generated at kernel build and linked in (`CONFIG_EXTRA_FIRMWARE`) |
 | `linux.fragment` | SPI, DRM `panel-mipi-dbi`, fbdev console, gpio backlight, 8x16 font |
-| `config.txt` | `mipi-dbi-spi` overlay: 240×280, write-only, 8 MHz |
 | `S30-display` | logs fb geometry, paints the strip below the text grid, disables blanking |
 | `services.conf` | `tty1`: `bh-session --tty1`, the panel's view of the session, restarted if it exits. It first detaches any tty1 client left by a service manager that died |
 | `bh-session` | the one definition of the session (30×17). Below Tier 4 it shows the build stamp |
 | `fbfill` | fills the whole framebuffer with one colour, for checking the panel by eye |
 
-## Panel wiring (dev, header-wired to SPI0)
+## Panel wiring (dev, header-wired to SPI0: not in the image)
+To bring it back on a board without these clashes, `config.txt` held:
+`dtparam=spi=on`, `dtoverlay=mipi-dbi-spi,spi0-0,speed=8000000`,
+`dtparam=write-only`, `dtparam=width=240,height=280`, `dtparam=x-offset=0,y-offset=0`,
+`dtparam=reset-gpio=27,dc-gpio=25`, `dtparam=backlight-gpio=18`.
+
 | Pad | BCM | Pi pin |
 |---|---|---|
 | DIN | 10 (MOSI) | 19 |
@@ -38,12 +46,12 @@ The SPI speed is capped by the level shifter (~25 MHz). It's set to 8 MHz.
 | RST, GPIO27 | the touch controller's line on FPC2 |
 | CS, GPIO8 (SPI0 CE0) | the LoRa radio's chip select |
 
-So before the modem runs on this board, the panel moves to FPC2 (below).
+So on the carrier the panel moves to FPC2 (below).
 
 **Carrier FPC2 wiring (not active):** SPI4 with CS 4, MOSI 6, SCLK 7, RST 20, DC 21,
 BL 12 (active high, through Q1; GPIO12 is a PWM pin, so it can dim), 240×304. Touch
-is on I2C1 with GPIO17 and 27. It needs `dtoverlay=spi0-1cs` and `spi4-1cs`,
-because GPIO7 is SPI0 CE1. **GPIO27 is the touch INT on the carrier**, so the dev
+is on I2C1 with GPIO17 and 27. The stock `mipi-dbi-spi` overlay only reaches SPI0-2,
+so SPI4 needs an overlay of our own; leave SPI0 off, because GPIO7 is SPI0 CE1. **GPIO27 is the touch INT on the carrier**, so the dev
 RST pin must change when switching. The carrier backlight (10 Ω off 3V3) will be dim.
 
 For the NV3030B fallback panel, point `BLACKHAND_PANEL_SEQUENCE` in
@@ -61,8 +69,6 @@ For the NV3030B fallback panel, point `BLACKHAND_PANEL_SEQUENCE` in
 Runs tier 1's checks first, then:
 | Check | Pass |
 |---|---|
-| panel driver bound (fb0) | `/sys/class/graphics/fb0` exists |
-| fb0 is 240x280 | `virtual_size` is `240,280` |
 | the bh window is 30x17 | tmux `window_width`x`window_height`, whatever is attached |
 | tmux session bh exists | `tmux -S /run/blackhand.sock has-session -t =bh` |
 | tty1 client attached | `list-clients` shows tty1 |
@@ -73,9 +79,9 @@ The last check restarts whatever runs in the session (from tier 4 on, the UI).
 ### By eye
 | Check | How | Pass |
 |---|---|---|
-| Panel fills | `ssh root@<ip> fbfill cycle` | red, green, blue, white, black each fill the whole panel |
-| Session on the panel | look at the panel after boot | the build stamp (`tier=2`, `commit=`) |
-| Same session over SSH | `ssh -t root@<ip> bh-session` | the same screen; detach with Ctrl-b d |
+| The session over SSH | `ssh -t root@<ip> bh-session` | the build stamp (or the UI), 30×17; detach with Ctrl-b d |
+| Panel fills (with a panel) | `ssh root@<ip> fbfill cycle` | red, green, blue, white, black each fill the whole panel |
+| Session on the panel (with a panel) | look at the panel after boot | the same screen as over SSH |
 
 Passed on the device 2026-11-28 at `432b0b0`: 13/13 and 6/6, and all three by eye.
 
