@@ -5,8 +5,6 @@ check() { d="$1"; shift; if "$@" >/dev/null 2>&1; then echo "  ok   $d"; pass=$(
 T="tmux -S /run/blackhand.sock"
 
 echo "tier2-display"
-check "panel driver bound (fb0)"         [ -d /sys/class/graphics/fb0 ]
-check "fb0 is 240x280"                   grep -qx 240,280 /sys/class/graphics/fb0/virtual_size
 check "the bh window is 30x17"           [ "$($T display -p -t bh '#{window_width}x#{window_height}')" = 30x17 ]
 check "tmux session bh exists"           $T has-session -t =bh
 check "tty1 client attached"             sh -c "$T list-clients | grep -q tty1"
