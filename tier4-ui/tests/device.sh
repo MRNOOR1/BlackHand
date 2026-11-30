@@ -14,6 +14,9 @@ check "the screen is drawn"              sh -c "$T capture-pane -p -t bh | grep 
 check "the PIN is a verifier in storage" sh -c 'bh-ipc storage settings.get "{\"group\":\"security\"}" | grep -q "\"pin\":\"bhpin2:"'
 check "the UI writes nothing past storage" sh -c '[ -z "$(ls /data | grep -v -e content -e settings)" ]'
 
+check "two gpio-keys (the volume buttons)" sh -c '[ "$(ls /sys/bus/platform/drivers/gpio-keys | grep -c button)" = 2 ]'
+check "  labelled volume-down and volume-up" sh -c 'cat /proc/device-tree/button@*/key/label | tr "\0" " " | grep -q "volume-down volume-up"'
+
 # The session's loop restarts the UI if it exits.
 old=$(pidof blackhand-ui); kill "$old"
 n=0; while [ $n -lt 5 ]; do sleep 1; new=$(pidof blackhand-ui); [ -n "$new" ] && [ "$new" != "$old" ] && break; n=$((n+1)); done
