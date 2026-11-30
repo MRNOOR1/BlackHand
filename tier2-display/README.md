@@ -63,7 +63,7 @@ Runs tier 1's checks first, then:
 |---|---|
 | panel driver bound (fb0) | `/sys/class/graphics/fb0` exists |
 | fb0 is 240x280 | `virtual_size` is `240,280` |
-| tty1 text grid is 30x17 | `stty -F /dev/tty1 size` is `17 30` (8x16 font) |
+| the bh window is 30x17 | tmux `window_width`x`window_height`, whatever is attached |
 | tmux session bh exists | `tmux -S /run/blackhand.sock has-session -t =bh` |
 | tty1 client attached | `list-clients` shows tty1 |
 | tmux server comes back | after `kill-server`, `bh` and the tty1 client are back within 10 s |
