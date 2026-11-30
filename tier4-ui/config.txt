@@ -1,0 +1,4 @@
+# Tier 4: the carrier's volume buttons, to ground with 100 kOhm pull-ups (see
+# tier1-boot/README.md). Key events on /dev/input/event*: 114 down, 115 up.
+dtoverlay=gpio-key,gpio=16,keycode=114,label=volume-down
+dtoverlay=gpio-key,gpio=25,keycode=115,label=volume-up

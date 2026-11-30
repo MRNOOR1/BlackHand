@@ -11,6 +11,7 @@ storage keeps its settings and PIN).
 | Item | Role |
 |---|---|
 | `notcurses/` | notcurses 3.0.11: no multimedia, no C++, no GPM |
+| `config.txt`, `linux.fragment` | the carrier's volume buttons as kernel keys: VOL− GPIO16 (114), VOL+ GPIO25 (115), `gpio-keys` built in |
 | `blackhand-ui/src/` | the UI (CMake), 30×17 grid, about 2,200 lines |
 | `main.c` | the loop: draw the current screen, read a key, hand it to the screen |
 | `screens/` | home (with the lock screen and PIN prompt) and settings |
@@ -83,6 +84,8 @@ Runs tiers 1–3 first, then:
 | the screen is drawn | the pane shows `BLACKHAND` |
 | the PIN is a verifier in storage | `security.pin` starts `bhpin2:` |
 | the UI writes nothing past storage | `/data` has only `content` and `settings` |
+| two gpio-keys (the volume buttons) | two `button` devices bound to `gpio-keys` |
+|   labelled volume-down and volume-up | their device-tree labels |
 | a killed UI is restarted | a new PID within 5 s |
 
 ### By hand (on the panel)
@@ -93,6 +96,7 @@ Runs tiers 1–3 first, then:
 | Lock and PIN | Settings > Security > HAND WHITE, then Q, E, `0000` | locks; a wrong PIN says WRONG PIN; `0000` unlocks |
 | Auto-lock | leave it alone for 60 s | the lock screen |
 | Settings kept | turn dark mode on, `ssh root@<ip> reboot` | still dark after the reboot |
+| Volume buttons | `ssh root@<ip> 'hexdump -C /dev/input/event0'`, press VOL−; then `event1` and VOL+ | lines appear on each press and release (Ctrl-C to stop) |
 
 Passed on the device 2026-11-29 at `e5ac60b`: 13/13, 6/6, 6/6 and 6/6, and by
 hand: auto-lock, lock and unlock, a quick PIN (95 ms measured), dark mode. The
@@ -106,6 +110,8 @@ keys were driven over SSH (`bh-session`); the board's own keypad is still to try
 - No brightness control. The dev panel's backlight is plain GPIO; on the carrier's
   FPC2 it is GPIO12, a PWM pin, so dimming is possible once the panel moves there.
 - The 4-digit PIN is low entropy and doesn't encrypt `/data`.
+- The volume buttons are kernel key events only: the UI reads keys from tmux, so
+  it doesn't see them yet. They get a use with tier 5's volume.
 - The keypad W/S/A/D/Q/E mapping has not been confirmed on hardware. The carrier's
   CN10 (5 V, 3.3 V, I2C1, GPIO22) looks like its connector; not confirmed.
 - POWER OFF can't cut the power: the SW6 latch keeps the board on (tier 1).
