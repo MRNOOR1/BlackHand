@@ -21,4 +21,7 @@ UI='if [ -x /usr/bin/blackhand-ui ]; then
     else
         cat /etc/blackhand/build-id; exec tail -f /dev/null
     fi'
-exec tmux -u -S "$SOCK" new-session -A -x 30 -y 17 -s bh "$UI"
+# The window is always 30x17, whatever attaches: an attached new-session takes
+# the client's size, so resize it, which also pins it (window-size manual for
+# this window; set globally in tmux.conf, tmux 3.3a's server exits).
+exec tmux -u -S "$SOCK" new-session -A -s bh "$UI" \; resize-window -x 30 -y 17
