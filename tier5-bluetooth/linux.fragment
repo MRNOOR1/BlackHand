@@ -1,0 +1,4 @@
+# Tier 5 kernel options. Tier 1 turned Bluetooth off; it comes back as modules
+# (the defconfig's hci_uart with the Broadcom driver). Built in, it would ask for
+# the chip's firmware before / is mounted. S50-bluetooth loads it.
+CONFIG_BT=m

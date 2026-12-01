@@ -1,0 +1,8 @@
+# Tier 5: Bluetooth. Sourced by /etc/init.d/rcS in a subshell: say() comes from rcS.
+
+# No udev, so nothing loads the Bluetooth driver on its own (like brcmfmac).
+modprobe hci_uart || say "bluetooth: WARNING hci_uart did not load"
+
+# The system bus (services.conf) needs its directory and a machine id.
+mkdir -p /run/dbus
+dbus-uuidgen --ensure=/etc/machine-id
