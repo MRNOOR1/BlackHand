@@ -1,11 +1,11 @@
 # Tier 4 — UI
 
 **Purpose:** the notcurses UI: home, settings, the lock (hand white) and PIN, and
-the keypad. With tier 5 in the build, the phone apps join the home menu.
+the keypad. With tier 6 in the build, the phone apps join the home menu.
 
 **Builds on:** Tier 2 (it runs in the `bh` tmux session) and Tier 3 (IPC, and
 storage keeps its settings and PIN).
-**Needed by:** Tier 5, whose phone apps (`tier5-phone/ui/`) are compiled into it.
+**Needed by:** Tier 6, whose phone apps (`tier6-phone/ui/`) are compiled into it.
 
 ## What's here
 | Item | Role |
@@ -21,7 +21,7 @@ storage keeps its settings and PIN).
 
 The phone apps are compiled in only when `BR2_PACKAGE_BLACKHAND_MODEM=y`
 (`blackhand-ui.mk` passes `PHONE_UI_DIR`; the code sees `BLACKHAND_PHONE`).
-`main.c` reaches them through the `phone_*` hooks in `tier5-phone/ui/phone.h`.
+`main.c` reaches them through the `phone_*` hooks in `tier6-phone/ui/phone.h`.
 
 ## Keys
 W/S move, A accepts, D is the destructive action (reject, delete, backspace),
@@ -111,7 +111,7 @@ keys were driven over SSH (`bh-session`); the board's own keypad is still to try
   FPC2 it is GPIO12, a PWM pin, so dimming is possible once the panel moves there.
 - The 4-digit PIN is low entropy and doesn't encrypt `/data`.
 - The volume buttons are kernel key events only: the UI reads keys from tmux, so
-  it doesn't see them yet. They get a use with tier 5's volume.
+  it doesn't see them yet. They get a use with tier 6's volume.
 - The keypad W/S/A/D/Q/E mapping has not been confirmed on hardware. The carrier's
   CN10 (5 V, 3.3 V, I2C1, GPIO22) looks like its connector; not confirmed.
 - POWER OFF can't cut the power: the SW6 latch keeps the board on (tier 1).

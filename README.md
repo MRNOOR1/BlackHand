@@ -14,9 +14,9 @@ built and tested before the next one is started.
 | 2 | `tier2-display/` | SPI panel, tmux session `bh` on tty1 and SSH |
 | 3 | `tier3-plumbing/` | IPC library, storage daemon |
 | 4 | `tier4-ui/` | notcurses UI: home, settings, PIN lock |
-| 5 | `tier5-phone/` | modem, calls, SMS, contacts, volume |
+| 6 | `tier6-phone/` | modem, calls, SMS, contacts, volume |
 
-Parked until Tier 5 passes: media (MP3, voice memos), Bluetooth, and extras
+Parked until Tier 6 passes: media (MP3, voice memos), Bluetooth, and extras
 (notes, GPS, themes, LoRa, speech-to-text). They are on branch
 `park/full-features` and tag `pre-rebirth`, and each will come back as its own tier.
 
@@ -25,7 +25,7 @@ Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
 ## Use
 ```
 make image TIER=1                  # -> output/tier1-sdcard.img (tiers 0..1)
-make test TIER=5                   # host tests for tiers 0..5
+make test TIER=6                   # host tests for tiers 0..6
 make device-test TIER=1 HOST=<ip>  # on-device checks over SSH
 ```
 Needs Docker. Put Wi-Fi credentials in `tier1-boot/wifi.env` first (see

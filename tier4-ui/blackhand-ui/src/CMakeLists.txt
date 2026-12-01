@@ -20,8 +20,8 @@ add_executable(blackhand-ui
 )
 
 
-# tier5-phone/ui: set by blackhand-ui.mk when tier 5 is in the build.
-set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier5-phone/ui)")
+# tier6-phone/ui: set by blackhand-ui.mk when tier 6 is in the build.
+set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier6-phone/ui)")
 if(PHONE_UI_DIR)
   set(PHONE_SOURCES
     phone.c

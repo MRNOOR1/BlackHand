@@ -4,7 +4,7 @@
 daemon, the only writer of `/data`.
 
 **Builds on:** Tier 1 (the service manager starts storage).
-**Needed by:** Tier 4 (the UI's contacts, settings, PIN and draft) and Tier 5 (the
+**Needed by:** Tier 4 (the UI's contacts, settings, PIN and draft) and Tier 6 (the
 modem writes call and SMS history).
 
 ## What's here
@@ -98,4 +98,4 @@ listed after a reboot at 12:55:46.
 - A contact has one number, and the whole contact list is one reply: about 400
   contacts fit.
 - The wipe is a logical delete, not a secure erase.
-- `ipc_dispatch.h` is still installed for the tier 5 daemons; it goes with tier 5.
+- `ipc_dispatch.h` is still installed for the tier 6 daemons; it goes with tier 6.

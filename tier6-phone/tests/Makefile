@@ -1,4 +1,4 @@
-# Tier 5 host tests: modem history writes, SMS draft, GPS parsing, WAV writer.
+# Tier 6 host tests: modem history writes, SMS draft, GPS parsing, WAV writer.
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -O2
 IPC = ../../tier3-plumbing/blackhand-ipc/src

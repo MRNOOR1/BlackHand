@@ -23,7 +23,7 @@
 #ifdef BLACKHAND_PHONE
 #include "phone.h"
 #else
-/* Without tier 5 there are no phone apps and no calls. */
+/* Without tier 6 there are no phone apps and no calls. */
 static void phone_init(void) {}
 static void phone_shutdown(void) {}
 static int  phone_tick(screen_id *current, long now_ms) { (void)current; (void)now_ms; return 0; }

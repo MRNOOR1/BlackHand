@@ -1,5 +1,5 @@
 /* The phone apps (calls, SMS, contacts), compiled into the tier 4 UI only when
- * tier 5 is in the build (BLACKHAND_PHONE). main.c and the settings screen call
+ * tier 6 is in the build (BLACKHAND_PHONE). main.c and the settings screen call
  * the phone_* hooks below; the phone screens call each other directly. */
 #ifndef BLACKHAND_PHONE_H
 #define BLACKHAND_PHONE_H

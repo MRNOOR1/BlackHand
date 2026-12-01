@@ -44,7 +44,7 @@ one tier, run `make shell` and then `rm -rf /work/cache/output-tierN`.
 | # | Check | How | Pass |
 |---|---|---|---|
 | 1 | Repo structure | `make test TIER=0` | `PASS: tier0 structure and script syntax` |
-| 2 | Every tier's host tests run | `make test TIER=5` | no tier fails |
+| 2 | Every tier's host tests run | `make test TIER=6` | no tier fails |
 | 3 | Builds from an empty cache | `make shell`, `rm -rf /work/cache/output-tier1`, then `make image TIER=1` | `output/tier1-sdcard.img` written |
 | 4 | Kconfig drops nothing | part of every `make image` | no `dropped by Kconfig` line |
 | 5 | Build stamp | `cat /etc/blackhand/build-id` in the image | `tier=`, `commit=`, `built=` |

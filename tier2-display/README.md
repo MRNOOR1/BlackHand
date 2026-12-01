@@ -92,4 +92,4 @@ Passed on the device 2026-11-28 at `432b0b0`: 13/13 and 6/6, and all three by ey
   background only.
 - Buildroot 2024.02 ships tmux 3.3a. notcurses (the tier 4 UI) hangs under tmux
   3.4, so don't upgrade tmux without checking.
-- Touch (CST816D on I2C1) has no driver. That's parked above Tier 5.
+- Touch (CST816D on I2C1) has no driver. That's parked above Tier 6.

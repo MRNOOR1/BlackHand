@@ -11,7 +11,7 @@ typedef enum {
     SCREEN_HOME = 0,
     SCREEN_SETTINGS,
 #ifdef BLACKHAND_PHONE
-    SCREEN_CALLS,       /* tier 5's phone apps, see tier5-phone/ui/phone.h */
+    SCREEN_CALLS,       /* tier 6's phone apps, see tier6-phone/ui/phone.h */
     SCREEN_MESSAGES,
     SCREEN_CONTACTS,
 #endif
