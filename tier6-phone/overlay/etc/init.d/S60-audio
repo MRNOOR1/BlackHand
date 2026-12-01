@@ -1,7 +1,7 @@
-# Tier 5: ALSA default device and mixer.
+# Tier 6: ALSA default device and mixer.
 # Sourced by /etc/init.d/rcS in a subshell: say() and $LOGDIR come from rcS.
 
-# The sound drivers are built into the kernel (tier5-phone/linux.fragment).
+# The sound drivers are built into the kernel (tier6-phone/linux.fragment).
 # write_asound_conf <card> <label> — identical for USB and onboard, only the
 # card index and header comment differ. asym splits playback from capture.
 # No dmix: verified on hardware that dmix HANGS on this card (hw_ptr frozen
