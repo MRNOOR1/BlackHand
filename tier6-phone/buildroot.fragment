@@ -2,6 +2,5 @@
 BR2_PACKAGE_BLACKHAND_MODEM=y
 BR2_PACKAGE_BLACKHAND_AUDIO=y
 BR2_PACKAGE_ALSA_LIB=y
-# amixer only: rcS uses it to set card volume. aplay/arecord are not needed.
-BR2_PACKAGE_ALSA_UTILS=y
+# amixer: rcS uses it to set card volume (alsa-utils itself is tier 5's).
 BR2_PACKAGE_ALSA_UTILS_AMIXER=y

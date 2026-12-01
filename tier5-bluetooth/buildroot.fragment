@@ -1,0 +1,10 @@
+# Tier 5: Bluetooth. The CM4's CYW43455 does Wi-Fi (tier 1) and Bluetooth.
+BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI_BT=y
+# BlueZ (bluetoothd, and D-Bus, which it needs). bluetoothctl pairs by hand.
+BR2_PACKAGE_BLUEZ5_UTILS=y
+BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
+# bluez-alsa: connected earphones are the ALSA device `bluealsa`.
+BR2_PACKAGE_BLUEZ_ALSA=y
+# speaker-test: the test tone.
+BR2_PACKAGE_ALSA_UTILS=y
+BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y

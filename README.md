@@ -14,9 +14,10 @@ built and tested before the next one is started.
 | 2 | `tier2-display/` | SPI panel, tmux session `bh` on tty1 and SSH |
 | 3 | `tier3-plumbing/` | IPC library, storage daemon |
 | 4 | `tier4-ui/` | notcurses UI: home, settings, PIN lock |
+| 5 | `tier5-bluetooth/` | Bluetooth radio, earphones as an ALSA device |
 | 6 | `tier6-phone/` | modem, calls, SMS, contacts, volume |
 
-Parked until Tier 6 passes: media (MP3, voice memos), Bluetooth, and extras
+Parked: media (MP3, voice memos), which comes next, over Bluetooth; and extras
 (notes, GPS, themes, LoRa, speech-to-text). They are on branch
 `park/full-features` and tag `pre-rebirth`, and each will come back as its own tier.
 
