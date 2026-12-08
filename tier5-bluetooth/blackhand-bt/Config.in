@@ -1,0 +1,6 @@
+config BR2_PACKAGE_BLACKHAND_BT
+    bool "blackhand-bt"
+    depends on BR2_PACKAGE_BLUEZ5_UTILS
+    select BR2_PACKAGE_LIBGLIB2
+    help
+      Bluetooth for the UI: on/off, pairing and connecting, over BlueZ.
