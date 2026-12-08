@@ -18,7 +18,6 @@ Realities G2 glasses talk Bluetooth Low Energy, which BlueZ supports as it is.
 | `S50-bluetooth` | loads `hci_uart` (no udev), makes `/run/dbus` and the machine id |
 | `services.conf` | `dbus-daemon`, `bluetoothd`, `bluealsa` (A2DP out), `blackhand-bt` |
 | `blackhand-bt/` | the UI's Bluetooth on `/run/bh-bt.sock`, talking to `bluetoothd` over D-Bus (GIO) |
-| `main.conf` | `AutoEnable=true`: BlueZ 5.72 leaves the adapter off when the file is missing |
 
 The chip is on UART0, inside the CM4 (GPIO30–33); the CM4's device tree already
 enables it. The serial console stays on the mini UART (`ttyS0`, P1).
