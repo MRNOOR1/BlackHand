@@ -14,7 +14,7 @@ built and tested before the next one is started.
 | 2 | `tier2-display/` | SPI panel, tmux session `bh` on tty1 and SSH |
 | 3 | `tier3-plumbing/` | IPC library, storage daemon |
 | 4 | `tier4-ui/` | notcurses UI: home, settings, PIN lock |
-| 5 | `tier5-bluetooth/` | Bluetooth radio, earphones as an ALSA device |
+| 5 | `tier5-bluetooth/` | Bluetooth radio, earphones as an ALSA device, the Bluetooth screen |
 | 6 | `tier6-phone/` | modem, calls, SMS, contacts, volume |
 
 Parked: media (MP3, voice memos), which comes next, over Bluetooth; and extras

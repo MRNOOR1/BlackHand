@@ -18,6 +18,7 @@ Realities G2 glasses talk Bluetooth Low Energy, which BlueZ supports as it is.
 | `S50-bluetooth` | loads `hci_uart` (no udev), makes `/run/dbus` and the machine id |
 | `services.conf` | `dbus-daemon`, `bluetoothd`, `bluealsa` (A2DP out), `blackhand-bt` |
 | `blackhand-bt/` | the UI's Bluetooth on `/run/bh-bt.sock`, talking to `bluetoothd` over D-Bus (GIO) |
+| `ui/` | the Bluetooth screen, compiled into the tier 4 UI (`BT_UI_DIR`, `BLACKHAND_BT`) |
 
 The chip is on UART0, inside the CM4 (GPIO30–33); the CM4's device tree already
 enables it. The serial console stays on the mini UART (`ttyS0`, P1).
@@ -44,6 +45,20 @@ before `/` is mounted, and runs without it. Pairings are kept in
 - Device names are cut to printable text: a name can't send the UI's terminal
   control codes.
 
+## The Bluetooth screen
+Settings > Connectivity > Bluetooth. The on/off row, then MY DEVICES (paired)
+and DEVICES (found by the scan, which runs while the screen is open).
+| Key | Does |
+|---|---|
+| W/S | move; the list scrolls |
+| A or E | on/off; connect a device (pairing a new one), or disconnect a connected one |
+| D | forget a paired device, after FORGET <name>? |
+| Q | back to Connectivity |
+
+A device shows `...` while blackhand-bt works on it, then `CONNECTED` or
+`FAILED`. The screen asks blackhand-bt once a second, and the selection follows
+its device when the list changes order.
+
 ## Tests
 ### Host
 None: this tier is packages and configuration. `make image TIER=5` checks that
@@ -64,9 +79,11 @@ Runs tiers 1–4 first, then:
 ### By hand (earphones)
 | Check | How | Pass |
 |---|---|---|
-| Pair | earphones in pairing mode; `ssh -t root@<ip> bluetoothctl`, then `scan on`, and with their address `pair`, `trust`, `connect`, `quit` | `Connection successful` |
+| Pair | earphones in pairing mode; Settings > Connectivity > Bluetooth, select them under DEVICES, A | they move to MY DEVICES, `CONNECTED` |
 | Sound | `ssh root@<ip> speaker-test -D plug:bluealsa -t sine -f 440 -c 2 -l 1` | a tone in the left ear, then the right |
-| Kept | `ssh root@<ip> reboot`, earphones on | they reconnect (or `bluetoothctl connect <address>` works without pairing again) |
+| Kept | `ssh root@<ip> reboot`, earphones on | they reconnect, or A on them in MY DEVICES connects without pairing again |
+| Off is kept | Bluetooth OFF on the screen, `ssh root@<ip> reboot` | the screen shows OFF; `bluetoothctl show`: `Powered: no` |
+| Forget | D on them, A | they leave MY DEVICES; connecting pairs again |
 
 ## Known issues
 - Earphone microphones (HFP) aren't set up: bluealsa runs A2DP only. Voice memos

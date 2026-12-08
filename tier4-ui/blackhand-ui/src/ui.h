@@ -10,6 +10,9 @@
 typedef enum {
     SCREEN_HOME = 0,
     SCREEN_SETTINGS,
+#ifdef BLACKHAND_BT
+    SCREEN_BLUETOOTH,   /* tier 5's, see tier5-bluetooth/ui/bluetooth.h */
+#endif
 #ifdef BLACKHAND_PHONE
     SCREEN_CALLS,       /* tier 6's phone apps, see tier6-phone/ui/phone.h */
     SCREEN_MESSAGES,

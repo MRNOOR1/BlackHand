@@ -20,6 +20,14 @@ add_executable(blackhand-ui
 )
 
 
+# tier5-bluetooth/ui: set by blackhand-ui.mk when tier 5 is in the build.
+set(BT_UI_DIR "" CACHE PATH "the Bluetooth screen (tier5-bluetooth/ui)")
+if(BT_UI_DIR)
+  target_sources(blackhand-ui PRIVATE ${BT_UI_DIR}/screen_bluetooth.c)
+  target_include_directories(blackhand-ui PRIVATE ${BT_UI_DIR})
+  target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_BT)
+endif()
+
 # tier6-phone/ui: set by blackhand-ui.mk when tier 6 is in the build.
 set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier6-phone/ui)")
 if(PHONE_UI_DIR)

@@ -25,15 +25,20 @@ typedef enum {
     SETT_MODE_WIPE_CONFIRM,
     SETT_MODE_WIPE_RESULT,
     SETT_MODE_POWEROFF_CONFIRM,
+    SETT_MODE_CONNECTIVITY,
 } settings_mode_t;
 
-#define MAIN_ITEM_COUNT 4
-static const char *main_items[] = {
-    SETTINGS_MAIN_ITEM_APPEARANCE,
-    SETTINGS_MAIN_ITEM_SECURITY,
-    SETTINGS_MAIN_ITEM_SYSTEM_INFO,
-    "POWER OFF",
+/* Each item opens its mode. Connectivity is there with tier 5 (Bluetooth). */
+static const struct { const char *label; settings_mode_t mode; } main_items[] = {
+    { SETTINGS_MAIN_ITEM_APPEARANCE,  SETT_MODE_APPEARANCE },
+    { SETTINGS_MAIN_ITEM_SECURITY,    SETT_MODE_SECURITY },
+#ifdef BLACKHAND_BT
+    { "CONNECTIVITY",                 SETT_MODE_CONNECTIVITY },
+#endif
+    { SETTINGS_MAIN_ITEM_SYSTEM_INFO, SETT_MODE_INFO },
+    { "POWER OFF",                    SETT_MODE_POWEROFF_CONFIRM },
 };
+#define MAIN_ITEM_COUNT ((int)(sizeof(main_items) / sizeof(main_items[0])))
 
 typedef enum {
     APP_NIGHT_MODE,
@@ -109,7 +114,7 @@ static void draw_main(struct ncplane *phone) {
     for (int i = 0; i < MAIN_ITEM_COUNT; i++) {
         int row = CONTENT_START_ROW + 3 + i;
         if (row >= footer) break;
-        bh_list_item(phone, row, CONTENT_COL, width, main_items[i], "", i == s_selected);
+        bh_list_item(phone, row, CONTENT_COL, width, main_items[i].label, "", i == s_selected);
     }
 
     ghost_softkeys(phone, "[Back]", "[Open]");
@@ -174,6 +179,26 @@ static void draw_security(struct ncplane *phone) {
     }
 
     ghost_softkeys(phone, "[Back]", "[Select]");
+}
+
+/* One item for now: Bluetooth, a screen of its own (tier 5). */
+static void draw_connectivity(struct ncplane *phone) {
+    unsigned rows, cols;
+    ncplane_dim_yx(phone, &rows, &cols);
+    int width = INNER_WIDTH(cols);
+    (void)rows;
+
+    ncplane_set_fg_rgb(phone, theme_text_primary());
+    ncplane_set_bg_rgb(phone, theme_bg());
+    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "CONNECTIVITY");
+
+    ncplane_set_fg_rgb(phone, theme_text_muted());
+    const char *rule = theme_rule_glyph();
+    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
+        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
+
+    bh_list_item(phone, CONTENT_START_ROW + 3, CONTENT_COL, width, "BLUETOOTH", "OPEN", 1);
+    ghost_softkeys(phone, "[Back]", "[Open]");
 }
 
 static void draw_info(struct ncplane *phone) {
@@ -267,6 +292,7 @@ void screen_settings_draw(struct ncplane *phone) {
         case SETT_MODE_APPEARANCE:   draw_appearance(phone); break;
         case SETT_MODE_SECURITY:     draw_security(phone); break;
         case SETT_MODE_INFO:         draw_info(phone); break;
+        case SETT_MODE_CONNECTIVITY: draw_connectivity(phone); break;
         case SETT_MODE_PIN_ENTRY:
         case SETT_MODE_PIN_CHANGE:
             draw_security(phone);
@@ -491,6 +517,25 @@ screen_id screen_settings_input(uint32_t key) {
         }
     }
 
+    if (mode == SETT_MODE_CONNECTIVITY) {
+        switch (key) {
+            case NCKEY_ENTER:
+            case '\n':
+            case KEY_SOFT_RIGHT_ACTION:
+            case KEY_ACTION_PRIMARY:
+#ifdef BLACKHAND_BT
+                return SCREEN_BLUETOOTH;   /* its Q comes back here */
+#else
+                return SCREEN_SETTINGS;
+#endif
+            case KEY_SOFT_LEFT_ACTION:
+                mode = SETT_MODE_MAIN;
+                return SCREEN_SETTINGS;
+            default:
+                return SCREEN_SETTINGS;
+        }
+    }
+
     if (mode == SETT_MODE_INFO) {
         switch (key) {
             case KEY_SOFT_LEFT_ACTION:
@@ -515,12 +560,8 @@ screen_id screen_settings_input(uint32_t key) {
         case KEY_SOFT_RIGHT_ACTION:      /* E = enter submenu */
         case KEY_ACTION_PRIMARY:         /* A = select */
             s_sub_selected = 0;
-            switch (s_selected) {
-                case 0: mode = SETT_MODE_APPEARANCE; break;
-                case 1: mode = SETT_MODE_SECURITY; break;
-                case 2: mode = SETT_MODE_INFO; break;
-                case 3: mode = SETT_MODE_POWEROFF_CONFIRM; s_poweroff_error = 0; break;
-            }
+            mode = main_items[s_selected].mode;
+            s_poweroff_error = 0;
             return SCREEN_SETTINGS;
         case KEY_SOFT_LEFT_ACTION:       /* Q = back a level (to Home) */
             return SCREEN_HOME;

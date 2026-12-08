@@ -20,6 +20,9 @@
 #include "services/settings_service.h"
 #include "services/theme_service.h"
 
+#ifdef BLACKHAND_BT
+#include "bluetooth.h"
+#endif
 #ifdef BLACKHAND_PHONE
 #include "phone.h"
 #else
@@ -207,6 +210,9 @@ int main(void) {
             switch (current_screen) {
                 case SCREEN_HOME:       screen_home_draw(screen);       break;
                 case SCREEN_SETTINGS:   screen_settings_draw(screen);   break;
+#ifdef BLACKHAND_BT
+                case SCREEN_BLUETOOTH:  screen_bluetooth_draw(screen);  break;
+#endif
                 default:
                     if (phone_draw(current_screen, screen)) break;
                     ghost_text(screen, 4, 3, COL_PLACEHOLDER, TEXT_COMING_SOON);
@@ -288,6 +294,9 @@ int main(void) {
         switch (current_screen) {
             case SCREEN_HOME:       current_screen = screen_home_input(key);       break;
             case SCREEN_SETTINGS:   current_screen = screen_settings_input(key);   break;
+#ifdef BLACKHAND_BT
+            case SCREEN_BLUETOOTH:  current_screen = screen_bluetooth_input(key);  break;
+#endif
             default: current_screen = phone_input(current_screen, key); break;
         }
 
