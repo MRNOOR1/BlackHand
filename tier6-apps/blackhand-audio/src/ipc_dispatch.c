@@ -233,8 +233,11 @@ static cJSON *list_tracks(const char *dir, int max) {
     return list;
 }
 
-/* 150 names of at most 120 bytes fit one reply. */
+/* 150 names of at most 120 bytes fit one reply. The folder is made again
+   after a factory wipe, so music can be copied in. */
 static void handle_music_list(int fd, cJSON *req) {
+    mkdir(MEDIA_DIR, 0700);
+    mkdir(MUSIC_DIR, 0700);
     send_result_json(fd, req, list_tracks(MUSIC_DIR, 150));
 }
 
@@ -306,6 +309,7 @@ static void handle_memo_record(int fd, cJSON *req) {
     strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S.wav", &tm);
     snprintf(path, sizeof(path), "%s/%s", MEMOS_DIR, name);
     audio_play_stop();
+    mkdir(MEDIA_DIR, 0700);
     mkdir(MEMOS_DIR, 0700);
     if (audio_record_start(path) < 0) { send_error(fd, "no microphone"); return; }
     cJSON *r = cJSON_CreateObject();

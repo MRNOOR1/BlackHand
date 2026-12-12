@@ -43,7 +43,8 @@ The full method list is at the top of `storage_service.c`.
   number keeps its newest 60 SMS and 200 calls, and history and the thread list
   drop their oldest entries until they fit one reply. 256 KB is held back so
   history can still be written when `/data` is full. `storage.wipe` erases
-  everything, corrupt files included.
+  everything, corrupt files included, and `/data/media` (tier 6's music and
+  voice memos, the one part of `/data` storage doesn't write).
 
 ## Tests
 ### Host: `make test TIER=3`
@@ -66,7 +67,7 @@ The full method list is at the top of `storage_service.c`.
   - E.164: a national number is filed under `+61...` and found in either form
   - 40 SMS of 1000 characters still list; 400 threads still list, newest first
   - a corrupt file is an error and is never overwritten
-  - a wipe removes everything
+  - a wipe removes everything, `/data/media` too
 
 ### Device: `make device-test TIER=3 HOST=<ip>`
 Runs tiers 1 and 2 first, then:

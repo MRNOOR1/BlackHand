@@ -64,7 +64,8 @@ check "400 threads still list, newest first" 'ipc history.sms_threads | grep -q 
 printf 'not json' > "$DATA/content/contacts/contacts.json"
 check "corrupt file is an error, not empty" '! ipc contacts.list && ipc contacts.list | grep -q unreadable'
 check "corrupt file is never overwritten" '! ipc contacts.save "{\"name\":\"C\",\"number\":\"+61400000004\"}" && grep -q "not json" "$DATA/content/contacts/contacts.json"'
-check "wipe removes everything"      'ipc storage.wipe && [ -z "$(find "$DATA/content" "$DATA/settings" -type f)" ] && ipc contacts.list | grep -q "\"result\":\[\]"'
+mkdir -p "$DATA/media/memos" && touch "$DATA/media/memos/m.wav"   # the audio daemon's
+check "wipe removes everything"      'ipc storage.wipe && [ -z "$(find "$DATA/content" "$DATA/settings" "$DATA/media" -type f)" ] && ipc contacts.list | grep -q "\"result\":\[\]"'
 stop
 
 [ "$fail" -eq 0 ] && echo "PASS: storage daemon over its socket: contacts, history, draft, notes, settings, restart, corruption, wipe"
