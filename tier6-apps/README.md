@@ -10,7 +10,7 @@ and Tier 5 (the earphones, through bluez-alsa).
 ## What's here
 | Item | Role |
 |---|---|
-| `blackhand-audio/` | daemon on `/run/bh-audio.sock`: plays and records, volume. Moved here unchanged from the phone tier, not reworked yet |
+| `blackhand-audio/` | daemon on `/run/bh-audio.sock`: plays to the earphones (`plug:bluealsa`, the last connected) and records from their microphone (`bluealsa:PROFILE=sco`); volume |
 | `ui/` | the NOTES screen, compiled into the tier 4 UI when tier 6 is in the build (`apps.h`) |
 | `services.conf` | starts audio |
 

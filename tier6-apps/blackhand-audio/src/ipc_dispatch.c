@@ -1,4 +1,3 @@
-#include "bt_route.h"
 /*
  * ipc_dispatch.c — blackhand-audio service dispatch table.
  *
@@ -8,10 +7,7 @@
  *   play_pause      — pause current playback (real pause, byte-offset held)
  *   play_resume     — resume from where pause held
  *   play_stop       — stop playback entirely
- *   play_seek       — seek to absolute ms ({"position_ms": int})
  *   record_start    — start recording ({"file": "..."})
- *   record_pause    — pause capture
- *   record_resume   — resume capture
  *   record_stop     — stop recording and finalise the WAV header
  *   volume          — set master volume ({"volume": 0–100})
  *   status          — returns
@@ -57,13 +53,9 @@ static void handle_play_start(int fd, cJSON *req);
 static void handle_play_pause(int fd, cJSON *req);
 static void handle_play_resume(int fd, cJSON *req);
 static void handle_play_stop(int fd, cJSON *req);
-static void handle_play_seek(int fd, cJSON *req);
 static void handle_record_start(int fd, cJSON *req);
-static void handle_record_pause(int fd, cJSON *req);
-static void handle_record_resume(int fd, cJSON *req);
 static void handle_record_stop(int fd, cJSON *req);
 static void handle_volume(int fd, cJSON *req);
-static void handle_route(int fd, cJSON *req);
 static void handle_status(int fd, cJSON *req);
 
 struct handler {
@@ -77,13 +69,9 @@ static struct handler table[] = {
     {"play_pause",    handle_play_pause},
     {"play_resume",   handle_play_resume},
     {"play_stop",     handle_play_stop},
-    {"play_seek",     handle_play_seek},
     {"record_start",  handle_record_start},
-    {"record_pause",  handle_record_pause},
-    {"record_resume", handle_record_resume},
     {"record_stop",   handle_record_stop},
     {"volume",        handle_volume},
-    { "route", handle_route },
     {"status",        handle_status},
     {NULL, NULL}
 };
@@ -151,13 +139,10 @@ void dispatch(int fd, cJSON *req)
     if (strcmp(method, "status") != 0) {
         cJSON *params = cJSON_GetObjectItem(req, "params");
         cJSON *file_item = params ? cJSON_GetObjectItem(params, "file") : NULL;
-        cJSON *pos_item  = params ? cJSON_GetObjectItem(params, "position_ms") : NULL;
         cJSON *vol_item  = params ? cJSON_GetObjectItem(params, "volume") : NULL;
         char line[256];
         if (file_item && cJSON_IsString(file_item)) {
             snprintf(line, sizeof(line), "%s file=%s", method, file_item->valuestring);
-        } else if (pos_item && cJSON_IsNumber(pos_item)) {
-            snprintf(line, sizeof(line), "%s position_ms=%d", method, pos_item->valueint);
         } else if (vol_item && cJSON_IsNumber(vol_item)) {
             snprintf(line, sizeof(line), "%s volume=%d", method, vol_item->valueint);
         } else {
@@ -239,40 +224,11 @@ static void handle_play_stop(int fd, cJSON *req) {
     send_result(fd, req, "ok");
 }
 
-static void handle_play_seek(int fd, cJSON *req) {
-    int pos;
-    if (param_int(req, "position_ms", &pos) != 0) {
-        send_error(fd, "missing 'position_ms' param");
-        return;
-    }
-    if (audio_play_seek(pos) < 0) {
-        send_error(fd, "seek failed");
-        return;
-    }
-    send_result(fd, req, "ok");
-}
-
 static void handle_record_start(int fd, cJSON *req) {
     const char *file = param_string(req, "file");
     if (!file) { send_error(fd, "missing 'file' param"); return; }
     if (audio_record_start(file) < 0) {
         send_error(fd, "record_start failed");
-        return;
-    }
-    send_result(fd, req, "ok");
-}
-
-static void handle_record_pause(int fd, cJSON *req) {
-    if (audio_record_pause() < 0) {
-        send_error(fd, "not recording");
-        return;
-    }
-    send_result(fd, req, "ok");
-}
-
-static void handle_record_resume(int fd, cJSON *req) {
-    if (audio_record_resume() < 0) {
-        send_error(fd, "not paused");
         return;
     }
     send_result(fd, req, "ok");
@@ -305,15 +261,6 @@ static void handle_status(int fd, cJSON *req) {
     cJSON_AddBoolToObject  (s, "record_error", audio_record_error());
     cJSON_AddNumberToObject(s, "elapsed_ms", audio_play_elapsed_ms());
     cJSON_AddNumberToObject(s, "volume",     audio_get_volume());
-    cJSON_AddNumberToObject(s, "capture",    audio_has_capture());
     send_result_json(fd, req, s);
 }
 
-static void handle_route(int fd, cJSON *req) {
-    const char *mac = param_string(req, "mac");
-    if (!mac) { send_error(fd, "missing mac"); return; }
-    audio_play_stop();
-    audio_record_stop(); /* finalises before route change; memo UI reports partial saves */
-    if (bt_route_set_default(mac) != 0) { send_error(fd, "route failed"); return; }
-    send_result(fd, req, "ok");
-}
