@@ -26,6 +26,7 @@ static const menu_item items[] = {
 #ifdef BLACKHAND_APPS
     {"NOTES",    SCREEN_NOTES},
     {"MUSIC",    SCREEN_MUSIC},
+    {"MEMOS",    SCREEN_MEMOS},
 #endif
     {"SETTINGS", SCREEN_SETTINGS},
 };

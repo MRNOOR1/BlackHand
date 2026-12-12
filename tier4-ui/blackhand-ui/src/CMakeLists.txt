@@ -32,7 +32,8 @@ endif()
 # tier6-apps/ui: set by blackhand-ui.mk when tier 6 is in the build.
 set(APPS_UI_DIR "" CACHE PATH "notes, music and memos (tier6-apps/ui)")
 if(APPS_UI_DIR)
-  target_sources(blackhand-ui PRIVATE ${APPS_UI_DIR}/screen_notes.c ${APPS_UI_DIR}/screen_music.c)
+  target_sources(blackhand-ui PRIVATE ${APPS_UI_DIR}/screen_notes.c ${APPS_UI_DIR}/screen_music.c
+    ${APPS_UI_DIR}/screen_memos.c)
   target_include_directories(blackhand-ui PRIVATE ${APPS_UI_DIR})
   target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_APPS)
 endif()

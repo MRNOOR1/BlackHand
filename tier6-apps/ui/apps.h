@@ -12,5 +12,7 @@ void screen_notes_draw(struct ncplane *phone);
 screen_id screen_notes_input(uint32_t key);
 void screen_music_draw(struct ncplane *phone);
 screen_id screen_music_input(uint32_t key);
+void screen_memos_draw(struct ncplane *phone);
+screen_id screen_memos_input(uint32_t key);
 
 #endif
