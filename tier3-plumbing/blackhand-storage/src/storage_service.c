@@ -5,6 +5,7 @@
  *   /data/content/numbers/<E.164>/sms.json   that number's SMS, oldest first
  *   /data/content/numbers/<E.164>/calls.json that number's calls, oldest first
  *   /data/content/draft.json                 the one unsent SMS {number, body}
+ *   /data/content/notes.json                 [{id, ts, text}], last edited first
  *   /data/settings/<group>.json              appearance, sound, security, connectivity
  *
  * History is keyed by number, never by contact: a contact only puts a name
@@ -23,6 +24,8 @@
  *   history.calls_list {number} | history.calls_recent {limit?}
  *   history.calls_delete_entry {number, ts}
  *   draft.get | draft.set {number, body}       (empty body clears it)
+ *   notes.list (-> [{id, ts, title}]) | notes.get {id}
+ *   notes.save {id?, text} (-> id; no id makes a new note) | notes.delete {id}
  *   settings.get {group} | settings.set {group, key, value}
  *   storage.wipe                              everything above, gone
  */
@@ -51,6 +54,7 @@
 #define CONTACTS_PATH CONTACTS_DIR "/contacts.json"
 #define NUMBERS_DIR   CONTENT_DIR "/numbers"
 #define DRAFT_PATH    CONTENT_DIR "/draft.json"
+#define NOTES_PATH    CONTENT_DIR "/notes.json"
 #define SETTINGS_DIR  DATA_DIR "/settings"
 
 /* Every reply must fit one IPC message (IPC_MAX_MSG). A whole sms.json or
@@ -61,6 +65,12 @@
 #define SMS_HISTORY_MAX   60
 #define CALLS_HISTORY_MAX 200
 #define CALLS_RECENT_MAX  150
+
+/* notes.json is read whole: 100 notes of 2 KB is 200 KB. notes.list sends
+ * a title of at most 40 bytes per note, ~80 bytes each with id and ts. */
+#define NOTES_MAX      100
+#define NOTE_BYTES_MAX 2000
+#define NOTE_TITLE_MAX 40
 
 /* Entry counts alone don't bound the size (an SMS body can be long, and
  * there is a thread per number), so history and the thread list also drop
@@ -638,6 +648,132 @@ static void history_calls_recent(int fd, int id, cJSON *params)
 	ipc_reply(fd, id, sorted);
 }
 
+/* ── notes ───────────────────────────────────────────────────────────── */
+
+/* The note with params' id in notes, or NULL. *at is its index. */
+static cJSON *find_note(cJSON *notes, cJSON *params, int *at)
+{
+	double want = param_num(params, "id", -1);
+	cJSON *n;
+	int i = 0;
+
+	cJSON_ArrayForEach(n, notes) {
+		if (param_num(n, "id", -2) == want) {
+			*at = i;
+			return n;
+		}
+		i++;
+	}
+	return NULL;
+}
+
+/* A note's first line, cut at a character boundary: the list shows it. */
+static void add_title(cJSON *out, const char *text)
+{
+	size_t n = strcspn(text, "\n");
+
+	if (n > NOTE_TITLE_MAX) {
+		n = NOTE_TITLE_MAX;
+		while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80)
+			n--;
+	}
+	char title[NOTE_TITLE_MAX + 1];
+	memcpy(title, text, n);
+	title[n] = '\0';
+	cJSON_AddStringToObject(out, "title", title);
+}
+
+static void notes_list(int fd, int id, cJSON *params)
+{
+	(void)params;
+	cJSON *notes = load_or_reply(fd, id, NOTES_PATH, 1), *n;
+	if (!notes)
+		return;
+	cJSON *out = cJSON_CreateArray();
+	cJSON_ArrayForEach(n, notes) {
+		cJSON *e = cJSON_CreateObject();
+		cJSON_AddNumberToObject(e, "id", param_num(n, "id", 0));
+		cJSON_AddNumberToObject(e, "ts", param_num(n, "ts", 0));
+		add_title(e, param_str(n, "text") ? param_str(n, "text") : "");
+		cJSON_AddItemToArray(out, e);
+	}
+	cJSON_Delete(notes);
+	ipc_reply(fd, id, out);
+}
+
+static void notes_get(int fd, int id, cJSON *params)
+{
+	cJSON *notes = load_or_reply(fd, id, NOTES_PATH, 1), *n;
+	int at;
+
+	if (!notes)
+		return;
+	if ((n = find_note(notes, params, &at)))
+		ipc_reply(fd, id, cJSON_DetachItemFromArray(notes, at));
+	else
+		ipc_reply_error(fd, id, "no such note");
+	cJSON_Delete(notes);
+}
+
+/* The saved note moves to the front: the list is last edited first. */
+static void notes_save(int fd, int id, cJSON *params)
+{
+	const char *text = param_str(params, "text");
+	cJSON *notes, *n;
+	double note_id = 1;
+	int at;
+
+	if (!text || !*text || strlen(text) > NOTE_BYTES_MAX) {
+		ipc_reply_error(fd, id, text && *text ? "note too long" : "missing text");
+		return;
+	}
+	if (!(notes = load_or_reply(fd, id, NOTES_PATH, 1)))
+		return;
+	if (cJSON_GetObjectItem(params, "id")) {
+		if (!(n = find_note(notes, params, &at))) {
+			ipc_reply_error(fd, id, "no such note");
+			cJSON_Delete(notes);
+			return;
+		}
+		note_id = param_num(n, "id", 0);
+		cJSON_DeleteItemFromArray(notes, at);
+	} else if (cJSON_GetArraySize(notes) >= NOTES_MAX) {
+		ipc_reply_error(fd, id, "too many notes");
+		cJSON_Delete(notes);
+		return;
+	} else {
+		cJSON_ArrayForEach(n, notes)
+			if (param_num(n, "id", 0) >= note_id)
+				note_id = param_num(n, "id", 0) + 1;
+	}
+	n = cJSON_CreateObject();
+	cJSON_AddNumberToObject(n, "id", note_id);
+	cJSON_AddNumberToObject(n, "ts", time(NULL));
+	cJSON_AddStringToObject(n, "text", text);
+	cJSON_InsertItemInArray(notes, 0, n);
+	if (save_json(NOTES_PATH, notes) == 0)
+		ipc_reply(fd, id, cJSON_CreateNumber(note_id));
+	else
+		ipc_reply_error(fd, id, "write failed");
+	cJSON_Delete(notes);
+}
+
+static void notes_delete(int fd, int id, cJSON *params)
+{
+	cJSON *notes = load_or_reply(fd, id, NOTES_PATH, 1);
+	int at;
+
+	if (!notes)
+		return;
+	if (find_note(notes, params, &at)) {
+		cJSON_DeleteItemFromArray(notes, at);
+		reply_saved(fd, id, save_json(NOTES_PATH, notes));
+	} else {
+		ipc_reply_error(fd, id, "no such note");
+	}
+	cJSON_Delete(notes);
+}
+
 /* ── draft, settings, wipe ───────────────────────────────────────────── */
 
 static void draft_get(int fd, int id, cJSON *params)
@@ -738,6 +874,10 @@ static const struct { const char *method; void (*fn)(int, int, cJSON *); } METHO
 	{ "history.calls_delete_entry", history_calls_delete_entry },
 	{ "draft.get", draft_get },
 	{ "draft.set", draft_set },
+	{ "notes.list", notes_list },
+	{ "notes.get", notes_get },
+	{ "notes.save", notes_save },
+	{ "notes.delete", notes_delete },
 	{ "settings.get", settings_get },
 	{ "settings.set", settings_set },
 	{ "storage.wipe", storage_wipe },
