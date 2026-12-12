@@ -1,5 +1,6 @@
 /*
- * blackhand-storage: the only writer of /data.
+ * blackhand-storage: the only writer of /data, but for /data/media (music and
+ * voice memos), which is tier 6's audio daemon's. The wipe takes that too.
  *
  *   /data/content/contacts/contacts.json     [{name, number}]
  *   /data/content/numbers/<E.164>/sms.json   that number's SMS, oldest first
@@ -27,7 +28,7 @@
  *   notes.list (-> [{id, ts, title}]) | notes.get {id}
  *   notes.save {id?, text} (-> id; no id makes a new note) | notes.delete {id}
  *   settings.get {group} | settings.set {group, key, value}
- *   storage.wipe                              everything above, gone
+ *   storage.wipe                              everything above and /data/media, gone
  */
 #include <dirent.h>
 #include <errno.h>
@@ -56,6 +57,7 @@
 #define DRAFT_PATH    CONTENT_DIR "/draft.json"
 #define NOTES_PATH    CONTENT_DIR "/notes.json"
 #define SETTINGS_DIR  DATA_DIR "/settings"
+#define MEDIA_DIR     DATA_DIR "/media"
 
 /* Every reply must fit one IPC message (IPC_MAX_MSG). A whole sms.json or
  * calls.json is returned at once, so the cap is applied when writing:
@@ -842,7 +844,7 @@ static void settings_set(int fd, int id, cJSON *params)
 static void storage_wipe(int fd, int id, cJSON *params)
 {
 	(void)params;
-	int rc = empty_dir(CONTENT_DIR) | empty_dir(SETTINGS_DIR);
+	int rc = empty_dir(CONTENT_DIR) | empty_dir(SETTINGS_DIR) | empty_dir(MEDIA_DIR);
 
 	make_dirs();
 	sync();
