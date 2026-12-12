@@ -117,8 +117,8 @@ keys were driven over SSH (`bh-session`); the board's own keypad is still to try
 - No brightness control. The dev panel's backlight is plain GPIO; on the carrier's
   FPC2 it is GPIO12, a PWM pin, so dimming is possible once the panel moves there.
 - The 4-digit PIN is low entropy and doesn't encrypt `/data`.
-- The volume buttons are kernel key events only: the UI reads keys from tmux, so
-  it doesn't see them yet. They get a use with tier 6's volume.
+- The volume buttons are kernel key events: the UI reads keys from tmux, so it
+  doesn't see them. With tier 6 in the build the audio daemon reads them.
 - The keypad W/S/A/D/Q/E mapping has not been confirmed on hardware. The carrier's
   CN10 (5 V, 3.3 V, I2C1, GPIO22) looks like its connector; not confirmed.
 - POWER OFF can't cut the power: the SW6 latch keeps the board on (tier 1).

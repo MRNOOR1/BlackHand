@@ -691,6 +691,7 @@ int audio_init(void) {
     mpg123_init();   /* needed before libmpg123 1.27; harmless after */
     mkdir(MEDIA_DIR, 0700);
     mkdir(MUSIC_DIR, 0700);
+    audio_buttons_start();
     return 0;
 }
 

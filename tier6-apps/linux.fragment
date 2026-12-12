@@ -1,0 +1,4 @@
+# Tier 6 kernel options. uinput built in (no udev to load modules):
+# bluetoothd makes the earphones' play/pause/next buttons an input device
+# through it, which the audio daemon reads.
+CONFIG_INPUT_UINPUT=y

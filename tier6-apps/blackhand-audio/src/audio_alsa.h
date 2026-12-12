@@ -78,6 +78,9 @@ int  audio_record_error(void);
 int  audio_is_recording(void);
 
 
+/* The volume and earphone buttons, read on a thread of their own. */
+void audio_buttons_start(void);
+
 /* ── volume ── */
 void audio_set_volume(int percent);
 int  audio_get_volume(void);
