@@ -11,7 +11,7 @@ and Tier 5 (the earphones, through bluez-alsa).
 | Item | Role |
 |---|---|
 | `blackhand-audio/` | daemon on `/run/bh-audio.sock`: plays to the earphones (`plug:bluealsa`, the last connected) and records from their microphone (`bluealsa:PROFILE=sco`); volume |
-| `ui/` | the NOTES screen, compiled into the tier 4 UI when tier 6 is in the build (`apps.h`) |
+| `ui/` | the NOTES and MUSIC screens, compiled into the tier 4 UI when tier 6 is in the build (`apps.h`) |
 | `linux.fragment` | `uinput` built in: bluetoothd makes the earphones' buttons an input device with it |
 | `services.conf` | starts audio |
 
@@ -31,6 +31,18 @@ Copy music in: `scp *.mp3 root@<board>:/data/media/music/`
 Buttons, read by the daemon from `/dev/input` (nothing grabs them):
 - the carrier's VOL+ and VOL−: volume up and down by 10;
 - the earphones' play/pause, next and previous (AVRCP, through `uinput`).
+
+## Music
+The list is the files in `/data/media/music`, read when the screen opens. The
+track playing is marked `>>` (`||` paused); the line under the list has its time
+and the volume, or why playing stopped (NO EARPHONES, CAN'T PLAY).
+
+| Key | Does |
+|---|---|
+| W/S | move |
+| A or E | play the selected track, then the ones after it; on the track playing, pause or resume |
+| D | stop |
+| Q | home; the music goes on |
 
 ## Notes
 Storage keeps them (`notes.*`, see tier 3), at most 100 of 2,000 bytes each.
@@ -55,5 +67,7 @@ Storage keeps them (`notes.*`, see tier 3), at most 100 of 2,000 bytes each.
 ### By hand on the board
 - Buttons: VOL+ and VOL− change `volume` in `bh-ipc audio status`; the
   earphones' play/pause, next and previous work while music plays.
+- Music: copy two MP3s in, connect earphones, open MUSIC, play the first; the
+  second follows; pause, resume, stop; with no earphones it says NO EARPHONES.
 - Notes: write one with a second line, Q, it is first in the list with today's
   time; reopen it, it is all there; reboot, still there; delete it.
