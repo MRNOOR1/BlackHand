@@ -76,6 +76,7 @@ int  audio_record_stop(void);
 int  audio_record_error(void);
 
 int  audio_is_recording(void);
+int  audio_record_elapsed_ms(void);
 
 
 /* The volume and earphone buttons, read on a thread of their own. */

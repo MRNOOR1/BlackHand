@@ -16,15 +16,20 @@ and Tier 5 (the earphones, through bluez-alsa).
 | `services.conf` | starts audio |
 
 ## blackhand-audio
-It owns `/data/media`: `music/` (copied in by `scp`) and `memos/`.
+It owns `/data/media`: `music/` (copied in by `scp`) and `memos/`. Names
+given to it are file names only: a path is refused.
 
 | Method | Does |
 |---|---|
 | `music.list` | the `.mp3` and 16-bit `.wav` files in `music/`, sorted by name (at most 150, names up to 120 bytes) |
 | `music.play {name}` | plays it, then the ones after it in that order; a file that can't be played is skipped |
+| `memo.list` | `[{name, secs}]` in `memos/`, newest first (at most 100) |
+| `memo.record` | stops playing, records a new memo from the earphones' microphone, named by its start time (`2026-12-12_14-05-33.wav`); returns `{name}` |
+| `record_stop` | stops it; the WAV is finished then. A memo cut off by power loss still plays, to where it was cut |
+| `memo.play {name}`, `memo.delete {name}` | as named; not while recording |
 | `play_pause`, `play_resume`, `play_stop` | as named |
 | `volume {volume}` | 0-100, on the samples (the earphones' own volume works on top); not kept over a restart |
-| `status` | `playing`, `paused`, `recording`, `elapsed_ms`, `volume`, `dir` ("music", "memos" or ""), `name`, and `error`: why playing last stopped early ("NO EARPHONES", "CAN'T PLAY") |
+| `status` | `playing`, `paused`, `recording`, `elapsed_ms`, `record_ms`, `volume`, `dir` ("music", "memos" or ""), `name`, and `error`: why playing last stopped early ("NO EARPHONES", "CAN'T PLAY") |
 
 Copy music in: `scp *.mp3 root@<board>:/data/media/music/`
 
