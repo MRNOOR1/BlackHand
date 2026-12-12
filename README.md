@@ -15,7 +15,7 @@ built and tested before the next one is started.
 | 3 | `tier3-plumbing/` | IPC library, storage daemon |
 | 4 | `tier4-ui/` | notcurses UI: home, settings, PIN lock |
 | 5 | `tier5-bluetooth/` | Bluetooth radio, earphones as an ALSA device, the Bluetooth screen |
-| 6 | `tier6-phone/` | modem, calls, SMS, contacts, volume |
+| 7 | `tier7-phone/` | modem, calls, SMS, contacts, volume |
 
 Parked: media (MP3, voice memos), which comes next, over Bluetooth; and extras
 (notes, GPS, themes, LoRa, speech-to-text). They are on branch
@@ -26,7 +26,7 @@ Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
 ## Use
 ```
 make image TIER=1                  # -> output/tier1-sdcard.img (tiers 0..1)
-make test TIER=6                   # host tests for tiers 0..6
+make test TIER=7                   # host tests for tiers 0..7
 make device-test TIER=1 HOST=<ip>  # on-device checks over SSH
 ```
 Needs Docker. Put Wi-Fi credentials in `tier1-boot/wifi.env` first (see
