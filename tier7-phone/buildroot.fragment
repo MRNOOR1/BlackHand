@@ -1,6 +1,4 @@
-# Tier 7: modem and audio daemons.
+# Tier 7: the modem daemon (the audio daemon is tier 6's).
 BR2_PACKAGE_BLACKHAND_MODEM=y
-BR2_PACKAGE_BLACKHAND_AUDIO=y
-BR2_PACKAGE_ALSA_LIB=y
 # amixer: rcS uses it to set card volume (alsa-utils itself is tier 5's).
 BR2_PACKAGE_ALSA_UTILS_AMIXER=y
