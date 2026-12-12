@@ -81,6 +81,11 @@ Storage keeps them (`notes.*`, see tier 3), at most 100 of 2,000 bytes each.
 - `test_wav_file.c`: a short recording write stops with a playable WAV prefix.
 - Notes storage is tested with storage (`make test TIER=3`).
 
+### On the board: `make device-test TIER=6 HOST=<ip>`
+The audio daemon and `uinput` are there, the media folders are owner-only, a
+track copied in is listed, a path is refused, play answers (or says no
+earphones), volume is set, and a note goes through storage and back.
+
 ### By hand on the board
 - Buttons: VOL+ and VOL− change `volume` in `bh-ipc audio status`; the
   earphones' play/pause, next and previous work while music plays.

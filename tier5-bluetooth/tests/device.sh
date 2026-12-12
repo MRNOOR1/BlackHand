@@ -9,6 +9,7 @@ check "the chip's firmware was loaded"   sh -c "dmesg | grep -q \"hci0: .*hcd' P
 check "dbus-daemon running"              pidof dbus-daemon
 check "bluetoothd running"               pidof bluetoothd
 check "bluealsa running"                 pidof bluealsa
+check "bluealsa is the HFP gateway too"  sh -c 'tr "\0" " " < /proc/$(pidof bluealsa)/cmdline | grep -q hfp-ag'
 check "blackhand-bt running"             pidof blackhand-bt
 check "blackhand-bt answers"             bh-ipc bt bt.list
 check "the adapter is powered"           sh -c 'bluetoothctl show | grep -q "Powered: yes"'
