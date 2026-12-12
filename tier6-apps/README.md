@@ -11,7 +11,7 @@ and Tier 5 (the earphones, through bluez-alsa).
 | Item | Role |
 |---|---|
 | `blackhand-audio/` | daemon on `/run/bh-audio.sock`: plays to the earphones (`plug:bluealsa`, the last connected) and records from their microphone (`bluealsa:PROFILE=sco`); volume |
-| `ui/` | the NOTES and MUSIC screens, compiled into the tier 4 UI when tier 6 is in the build (`apps.h`) |
+| `ui/` | the NOTES, MUSIC and MEMOS screens, compiled into the tier 4 UI when tier 6 is in the build (`apps.h`) |
 | `linux.fragment` | `uinput` built in: bluetoothd makes the earphones' buttons an input device with it |
 | `services.conf` | starts audio |
 
@@ -49,6 +49,18 @@ and the volume, or why playing stopped (NO EARPHONES, CAN'T PLAY).
 | D | stop |
 | Q | home; the music goes on |
 
+## Memos
+Recorded from the earphones' microphone (HFP, 8 kHz, tier 5), listed newest
+first with their date and length.
+
+| Key | Does |
+|---|---|
+| E | record; E or A stops. NO MICROPHONE if the earphones' microphone isn't there |
+| W/S | move |
+| A | play the selected memo; on the one playing, pause or resume |
+| D | DELETE MEMO?, [A] yes |
+| Q | home; a recording stops and is kept |
+
 ## Notes
 Storage keeps them (`notes.*`, see tier 3), at most 100 of 2,000 bytes each.
 
@@ -74,5 +86,7 @@ Storage keeps them (`notes.*`, see tier 3), at most 100 of 2,000 bytes each.
   earphones' play/pause, next and previous work while music plays.
 - Music: copy two MP3s in, connect earphones, open MUSIC, play the first; the
   second follows; pause, resume, stop; with no earphones it says NO EARPHONES.
+- Memos: earphones on, E, speak, E; the memo is first, with its length; A plays
+  it back; D, A deletes it.
 - Notes: write one with a second line, Q, it is first in the list with today's
   time; reopen it, it is all there; reboot, still there; delete it.

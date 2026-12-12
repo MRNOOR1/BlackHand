@@ -16,6 +16,7 @@ typedef enum {
 #ifdef BLACKHAND_APPS
     SCREEN_NOTES,       /* tier 6's, see tier6-apps/ui/apps.h */
     SCREEN_MUSIC,
+    SCREEN_MEMOS,
 #endif
 #ifdef BLACKHAND_PHONE
     SCREEN_CALLS,       /* tier 7's phone apps, see tier7-phone/ui/phone.h */
