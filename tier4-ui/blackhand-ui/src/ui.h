@@ -14,7 +14,7 @@ typedef enum {
     SCREEN_BLUETOOTH,   /* tier 5's, see tier5-bluetooth/ui/bluetooth.h */
 #endif
 #ifdef BLACKHAND_PHONE
-    SCREEN_CALLS,       /* tier 6's phone apps, see tier6-phone/ui/phone.h */
+    SCREEN_CALLS,       /* tier 7's phone apps, see tier7-phone/ui/phone.h */
     SCREEN_MESSAGES,
     SCREEN_CONTACTS,
 #endif

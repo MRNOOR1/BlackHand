@@ -28,8 +28,8 @@ if(BT_UI_DIR)
   target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_BT)
 endif()
 
-# tier6-phone/ui: set by blackhand-ui.mk when tier 6 is in the build.
-set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier6-phone/ui)")
+# tier7-phone/ui: set by blackhand-ui.mk when tier 7 is in the build.
+set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier7-phone/ui)")
 if(PHONE_UI_DIR)
   set(PHONE_SOURCES
     phone.c

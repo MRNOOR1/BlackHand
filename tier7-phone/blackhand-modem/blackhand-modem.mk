@@ -3,7 +3,7 @@
 ################################################################################
 
 BLACKHAND_MODEM_VERSION = 0.1
-BLACKHAND_MODEM_SITE = $(BR2_EXTERNAL_BLACKHAND_PATH)/tier6-phone/blackhand-modem/src
+BLACKHAND_MODEM_SITE = $(BR2_EXTERNAL_BLACKHAND_PATH)/tier7-phone/blackhand-modem/src
 BLACKHAND_MODEM_SITE_METHOD = local
 BLACKHAND_MODEM_DEPENDENCIES = blackhand-ipc
 
