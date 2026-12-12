@@ -5,8 +5,9 @@ BR2_PACKAGE_BLUEZ5_UTILS=y
 BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
 # bluez-alsa: connected earphones are the ALSA device `bluealsa`.
 BR2_PACKAGE_BLUEZ_ALSA=y
-# speaker-test: the test tone.
+# speaker-test: the test tone. arecord/aplay: the microphone test.
 BR2_PACKAGE_ALSA_UTILS=y
 BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y
+BR2_PACKAGE_ALSA_UTILS_APLAY=y
 # blackhand-bt: the UI's Bluetooth (Settings > Connectivity).
 BR2_PACKAGE_BLACKHAND_BT=y

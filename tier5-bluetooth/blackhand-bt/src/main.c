@@ -10,12 +10,14 @@
  *   bt.disconnect {mac}
  *   bt.forget {mac}      unpairs it: it has to pair again
  * Actions answer at once and run in the background, one at a time.
+ * Each time the adapter powers on it is told to send SCO over HCI (sco_over_hci).
  */
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "cJSON.h"
@@ -32,7 +34,7 @@
 
 static GDBusObjectManager *bluez;
 static char busy[18], failed[18];   /* the device an action is on, the last that failed */
-static gboolean scanning, power_applied;
+static gboolean scanning, power_applied, was_powered;
 static gint64 scan_wanted_until;
 
 /* hci0, the CM4's only adapter: a new reference, or NULL while bluetoothd is down. */
@@ -196,18 +198,40 @@ static void apply_saved_power(GDBusProxy *a)
 	power_applied = TRUE;
 }
 
+/* The CM4's Broadcom chip sends SCO audio (the earphones' microphone) to its
+ * PCM pins, which go nowhere, unless told to send it over HCI, where bluealsa
+ * reads it. It forgets at power off. Vendor command Write_SCO_PCM_Int_Param
+ * (OGF 0x3f, OCF 0x1c), routing 1: transport; the PCM settings after it are
+ * then unused. Sent on a raw HCI socket, as hcitool would. */
+static void sco_over_hci(void)
+{
+	struct { sa_family_t family; unsigned short dev, channel; } hci0 = { AF_BLUETOOTH, 0, 0 };
+	static const unsigned char cmd[] = { 0x01, 0x1c, 0xfc, 5, 0x01, 0x02, 0x00, 0x01, 0x01 };
+	int fd = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, 1 /* BTPROTO_HCI */);
+
+	if (fd < 0 || bind(fd, (struct sockaddr *)&hci0, sizeof(hci0)) < 0 ||
+	    write(fd, cmd, sizeof(cmd)) != (ssize_t)sizeof(cmd))
+		perror("blackhand-bt: SCO over HCI");
+	if (fd >= 0)
+		close(fd);
+}
+
 static gboolean tick(gpointer unused)
 {
 	(void)unused;
 	GDBusProxy *a = adapter();
 
 	if (!a) {
-		power_applied = scanning = FALSE;
+		power_applied = scanning = was_powered = FALSE;
 		return G_SOURCE_CONTINUE;
 	}
 	if (!power_applied)
 		apply_saved_power(a);
-	if (!prop_bool(a, "Powered"))
+	gboolean powered = prop_bool(a, "Powered");
+	if (powered && !was_powered)
+		sco_over_hci();
+	was_powered = powered;
+	if (!powered)
 		scanning = FALSE;   /* powering off ends a scan */
 	else   /* not while an action runs: scanning slows pairing and connecting */
 		scan(a, !busy[0] && g_get_monotonic_time() < scan_wanted_until);

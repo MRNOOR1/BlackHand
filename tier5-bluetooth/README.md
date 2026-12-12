@@ -7,16 +7,17 @@ to the modem), so for now earphones are the CM4's only sound.
 
 **Builds on:** Tier 1 (kernel, rcS runs `S50-bluetooth`, the service manager runs
 the daemons) and Tier 3 (IPC, and storage keeps the on/off).
-**Needed by:** music and voice memos, next. Probably the display too: the Even
+**Needed by:** Tier 6 (music, and voice memos from the earphones' microphone).
+Probably the display too: the Even
 Realities G2 glasses talk Bluetooth Low Energy, which BlueZ supports as it is.
 
 ## What's here
 | Item | Role |
 |---|---|
 | `linux.fragment` | Bluetooth back on, as modules: `hci_uart` with the Broadcom driver |
-| `buildroot.fragment` | the chip's Bluetooth firmware, BlueZ with `bluetoothctl`, bluez-alsa, `speaker-test` |
+| `buildroot.fragment` | the chip's Bluetooth firmware, BlueZ with `bluetoothctl`, bluez-alsa, `speaker-test`, `arecord`/`aplay` |
 | `S50-bluetooth` | loads `hci_uart` (no udev), makes `/run/dbus` and the machine id |
-| `services.conf` | `dbus-daemon`, `bluetoothd`, `bluealsa` (A2DP out), `blackhand-bt` |
+| `services.conf` | `dbus-daemon`, `bluetoothd`, `bluealsa` (A2DP out, HFP gateway for the earphones' microphone), `blackhand-bt` |
 | `blackhand-bt/` | the UI's Bluetooth on `/run/bh-bt.sock`, talking to `bluetoothd` over D-Bus (GIO) |
 | `ui/` | the Bluetooth screen, compiled into the tier 4 UI (`BT_UI_DIR`, `BLACKHAND_BT`) |
 
@@ -84,10 +85,13 @@ Runs tiers 1–4 first, then:
 | Kept | `ssh root@<ip> reboot`, earphones on | they reconnect, or A on them in MY DEVICES connects without pairing again |
 | Off is kept | Bluetooth OFF on the screen, `ssh root@<ip> reboot` | the screen shows OFF; `bluetoothctl show`: `Powered: no` |
 | Forget | D on them, A | they leave MY DEVICES; connecting pairs again |
+| Microphone | `ssh root@<ip> 'arecord -D bluealsa:PROFILE=sco -f S16_LE -r 8000 -d 5 /tmp/m.wav'`, speak, then `aplay -D plug:bluealsa /tmp/m.wav` | your voice back |
 
 ## Known issues
-- Earphone microphones (HFP) aren't set up: bluealsa runs A2DP only. Voice memos
-  need HFP, which is harder, and lowers the sound to phone quality while it's on.
+- The earphones' microphone (HFP) is unproven on this board. It needs the chip
+  to send SCO over HCI (blackhand-bt sends that command at each power on) and
+  is 8 kHz (no mSBC in this bluez-alsa build). While it is on, the earphones
+  drop to phone quality.
 - Devices that pair with a code (phones, keyboards) can't pair yet: there is no
   agent.
 - Only one Bluetooth sound device at a time is used: `bluealsa` is the last one connected.
