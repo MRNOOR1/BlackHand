@@ -13,6 +13,9 @@ typedef enum {
 #ifdef BLACKHAND_BT
     SCREEN_BLUETOOTH,   /* tier 5's, see tier5-bluetooth/ui/bluetooth.h */
 #endif
+#ifdef BLACKHAND_APPS
+    SCREEN_NOTES,       /* tier 6's, see tier6-apps/ui/apps.h */
+#endif
 #ifdef BLACKHAND_PHONE
     SCREEN_CALLS,       /* tier 7's phone apps, see tier7-phone/ui/phone.h */
     SCREEN_MESSAGES,

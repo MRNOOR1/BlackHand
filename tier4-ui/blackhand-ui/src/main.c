@@ -23,6 +23,9 @@
 #ifdef BLACKHAND_BT
 #include "bluetooth.h"
 #endif
+#ifdef BLACKHAND_APPS
+#include "apps.h"
+#endif
 #ifdef BLACKHAND_PHONE
 #include "phone.h"
 #else
@@ -213,6 +216,9 @@ int main(void) {
 #ifdef BLACKHAND_BT
                 case SCREEN_BLUETOOTH:  screen_bluetooth_draw(screen);  break;
 #endif
+#ifdef BLACKHAND_APPS
+                case SCREEN_NOTES:      screen_notes_draw(screen);      break;
+#endif
                 default:
                     if (phone_draw(current_screen, screen)) break;
                     ghost_text(screen, 4, 3, COL_PLACEHOLDER, TEXT_COMING_SOON);
@@ -296,6 +302,9 @@ int main(void) {
             case SCREEN_SETTINGS:   current_screen = screen_settings_input(key);   break;
 #ifdef BLACKHAND_BT
             case SCREEN_BLUETOOTH:  current_screen = screen_bluetooth_input(key);  break;
+#endif
+#ifdef BLACKHAND_APPS
+            case SCREEN_NOTES:      current_screen = screen_notes_input(key);      break;
 #endif
             default: current_screen = phone_input(current_screen, key); break;
         }
