@@ -2,12 +2,13 @@
 
 **Purpose:** the notcurses UI: home, settings, the lock (hand white) and PIN, and
 the keypad. With tier 5 in the build, Settings has Connectivity > Bluetooth; with
-tier 7, the phone apps join the home menu.
+tier 6, Notes joins the home menu; with tier 7, the phone apps do.
 
 **Builds on:** Tier 2 (it runs in the `bh` tmux session) and Tier 3 (IPC, and
 storage keeps its settings and PIN).
-**Needed by:** Tier 5, whose Bluetooth screen (`tier5-bluetooth/ui/`), and Tier 7,
-whose phone apps (`tier7-phone/ui/`), are compiled into it.
+**Needed by:** Tier 5, whose Bluetooth screen (`tier5-bluetooth/ui/`), Tier 6,
+whose apps (`tier6-apps/ui/`), and Tier 7, whose phone apps (`tier7-phone/ui/`),
+are compiled into it.
 
 ## What's here
 | Item | Role |
@@ -26,6 +27,8 @@ The phone apps are compiled in only when `BR2_PACKAGE_BLACKHAND_MODEM=y`
 `main.c` reaches them through the `phone_*` hooks in `tier7-phone/ui/phone.h`.
 The Bluetooth screen likewise, when `BR2_PACKAGE_BLACKHAND_BT=y` (`BT_UI_DIR`,
 `BLACKHAND_BT`): Settings shows Connectivity, which opens `SCREEN_BLUETOOTH`.
+And tier 6's apps, when `BR2_PACKAGE_BLACKHAND_AUDIO=y` (`APPS_UI_DIR`,
+`BLACKHAND_APPS`): NOTES on the home menu opens `SCREEN_NOTES`.
 
 ## Keys
 W/S move, A accepts, D is the destructive action (reject, delete, backspace),

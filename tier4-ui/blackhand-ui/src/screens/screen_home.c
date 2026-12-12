@@ -23,6 +23,9 @@ static const menu_item items[] = {
     {"SMS",      SCREEN_MESSAGES},
     {"CONTACTS", SCREEN_CONTACTS},
 #endif
+#ifdef BLACKHAND_APPS
+    {"NOTES",    SCREEN_NOTES},
+#endif
     {"SETTINGS", SCREEN_SETTINGS},
 };
 static const int item_count = sizeof(items) / sizeof(items[0]);
