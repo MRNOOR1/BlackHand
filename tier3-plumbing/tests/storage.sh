@@ -28,6 +28,11 @@ check "bad number refused"           '! ipc history.add_call "{\"number\":\"ab\"
 check "draft saved"                  'ipc draft.set "{\"number\":\"+61400000002\",\"body\":\"half a thought\"}"'
 check "setting saved"                'ipc settings.set "{\"group\":\"sound\",\"key\":\"ringtone\",\"value\":\"bell.wav\"}"'
 check "unknown settings group refused" '! ipc settings.set "{\"group\":\"../x\",\"key\":\"k\",\"value\":1}"'
+check "note saved: id 1"             'ipc notes.save "{\"text\":\"shopping\\nmilk, eggs\"}" | grep -q "\"result\":1}"'
+check "second note: id 2"            'ipc notes.save "{\"text\":\"call mum\"}" | grep -q "\"result\":2}"'
+check "first note edited, same id"   'ipc notes.save "{\"id\":1,\"text\":\"shopping\\nmilk, eggs, tea\"}" | grep -q "\"result\":1}"'
+check "empty or unknown note refused" '! ipc notes.save "{\"text\":\"\"}" && ! ipc notes.save "{\"id\":9,\"text\":\"x\"}"'
+check "a note over 2000 bytes refused" "ipc notes.save \"{\\\"text\\\":\\\"$(printf '%02001d' 0)\\\"}\" | grep -q 'note too long'"
 check "files are owner-only"         '[ -z "$(find "$DATA" -perm /077)" ]'
 stop
 
@@ -38,6 +43,9 @@ check "mark read"                    'ipc history.mark_read "{\"number\":\"+6140
 check "recent calls"                 'ipc history.calls_recent | grep -q "\"outcome\":\"missed\".*\"number\":\"+61400000009\""'
 check "draft after restart"          'ipc draft.get | grep -q "half a thought"'
 check "setting after restart"        'ipc settings.get "{\"group\":\"sound\"}" | grep -q bell.wav'
+check "notes: last edited first, first line as title" 'ipc notes.list | grep -q "\[{\"id\":1,\"ts\":[0-9]*,\"title\":\"shopping\"},{\"id\":2,"'
+check "a whole note"                 'ipc notes.get "{\"id\":1}" | grep -q "milk, eggs, tea"'
+check "note deleted"                 'ipc notes.delete "{\"id\":2}" && ! ipc notes.get "{\"id\":2}" && ! ipc notes.list | grep -q "call mum"'
 check "params from stdin with -"     'echo "{\"group\":\"sound\"}" | ipc settings.get - | grep -q bell.wav'
 check "draft cleared"                'ipc draft.set "{\"number\":\"+61400000002\",\"body\":\"\"}" && ipc draft.get | grep -q "\"result\":{}"'
 
@@ -59,5 +67,5 @@ check "corrupt file is never overwritten" '! ipc contacts.save "{\"name\":\"C\",
 check "wipe removes everything"      'ipc storage.wipe && [ -z "$(find "$DATA/content" "$DATA/settings" -type f)" ] && ipc contacts.list | grep -q "\"result\":\[\]"'
 stop
 
-[ "$fail" -eq 0 ] && echo "PASS: storage daemon over its socket: contacts, history, draft, settings, restart, corruption, wipe"
+[ "$fail" -eq 0 ] && echo "PASS: storage daemon over its socket: contacts, history, draft, notes, settings, restart, corruption, wipe"
 exit "$fail"

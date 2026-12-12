@@ -4,7 +4,7 @@
 daemon, the only writer of `/data`.
 
 **Builds on:** Tier 1 (the service manager starts storage).
-**Needed by:** Tier 4 (the UI's contacts, settings, PIN and draft) and Tier 7 (the
+**Needed by:** Tier 4 (the UI's contacts, settings, PIN and draft), Tier 6 (notes) and Tier 7 (the
 modem writes call and SMS history).
 
 ## What's here
@@ -21,6 +21,7 @@ modem writes call and SMS history).
 /data/content/numbers/<E.164>/sms.json    that number's SMS
 /data/content/numbers/<E.164>/calls.json  that number's calls
 /data/content/draft.json                  the one unsent SMS
+/data/content/notes.json                  [{id, ts, text}], last edited first
 /data/settings/<group>.json               appearance, sound, security, connectivity
 ```
 - History is keyed by number, never by contact. A contact only puts a name on a
@@ -57,6 +58,8 @@ The full method list is at the top of `storage_service.c`.
   - contacts: save, rename and renumber, one contact per number
   - SMS in and out, calls, a bad number refused
   - the draft: saved, kept, cleared
+  - notes: new and edited, last edited first, first line as the title, too
+    long or empty refused, deleted
   - settings by group; an unknown group refused
   - `/data` and every file owner-only, starting from a 0755 `/data` as in the image
   - everything survives a restart: contacts, unread count, mark read, recent calls
