@@ -556,8 +556,14 @@ static void *rc_thread_main(void *arg) {
                and EINTR. Anything else is fatal. */
             int rec = snd_pcm_recover(rc_pcm, (int)n, 0);
             if (rec < 0) {
-                failed = 1;
-                dlog("rec: readi: %s (unrecoverable)", snd_strerror((int)n));
+                /* record_stop drops the PCM under a waiting readi: not a failure. */
+                pthread_mutex_lock(&rc_lock);
+                int asked = rc_stop_request;
+                pthread_mutex_unlock(&rc_lock);
+                if (!asked) {
+                    failed = 1;
+                    dlog("rec: readi: %s (unrecoverable)", snd_strerror((int)n));
+                }
                 break;
             }
             dlog("rec: readi recovered from %s", snd_strerror((int)n));
