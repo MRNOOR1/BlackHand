@@ -218,6 +218,7 @@ int main(void) {
 #endif
 #ifdef BLACKHAND_APPS
                 case SCREEN_NOTES:      screen_notes_draw(screen);      break;
+                case SCREEN_MUSIC:      screen_music_draw(screen);      break;
 #endif
                 default:
                     if (phone_draw(current_screen, screen)) break;
@@ -305,6 +306,7 @@ int main(void) {
 #endif
 #ifdef BLACKHAND_APPS
             case SCREEN_NOTES:      current_screen = screen_notes_input(key);      break;
+            case SCREEN_MUSIC:      current_screen = screen_music_input(key);      break;
 #endif
             default: current_screen = phone_input(current_screen, key); break;
         }
