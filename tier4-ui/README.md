@@ -17,7 +17,7 @@ whose phone apps (`tier7-phone/ui/`), are compiled into it.
 | `blackhand-ui/src/` | the UI (CMake), 30×17 grid, about 2,200 lines |
 | `main.c` | the loop: draw the current screen, read a key, hand it to the screen |
 | `screens/` | home (with the lock screen and PIN prompt) and settings |
-| `services/` | settings and the PIN (both in storage), and the theme |
+| `services/` | settings and the PIN (both in storage), the theme, and multitap text entry (SMS, notes) |
 | `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | the border, status strip, rules, list rows and popups |
 | `ui-ipcs/storage_ipc.c` | the UI's calls to storage |
 
