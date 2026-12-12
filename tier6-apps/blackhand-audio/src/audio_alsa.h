@@ -14,13 +14,38 @@
  * restart-from-zero. Playback and recording are the earphones'.
  */
 
+#include <stddef.h>
+
+/* /data/media is the audio daemon's: music is copied in by scp, memos are
+   recorded here. Storage's wipe empties it too. */
+#ifndef MEDIA_DIR
+#define MEDIA_DIR "/data/media"
+#endif
+#define MUSIC_DIR MEDIA_DIR "/music"
+#define MEMOS_DIR MEDIA_DIR "/memos"
+
+/* Longer names are not listed, so every list fits one IPC reply. */
+#define TRACK_NAME_MAX 120
+
 int audio_init(void);
+
+/* A file that can be played: .mp3 or 16-bit .wav, no path, not hidden. */
+int  audio_is_track(const char *name);
 
 /* ── playback ── */
 
-/* Start playing a WAV file. Stops any current playback first. Returns 0
-   on success, -1 on error (no earphones, or no such file). */
-int  audio_play_start(const char *path);
+/* Play `name` in `dir` (MUSIC_DIR or MEMOS_DIR); in MUSIC_DIR the next
+   track in name order follows. Stops any current playback first. Returns
+   -1 if there are no earphones; a bad file shows in audio_play_track. */
+int  audio_play(const char *dir, const char *name);
+
+/* The next (1) or previous (-1) track, while music plays. */
+void audio_play_skip(int step);
+
+/* What is playing: dir "music", "memos" or "" when idle, the track's name,
+   and why playing last stopped early ("" if it didn't). */
+void audio_play_track(char *dir_out, size_t dir_size, char *name_out, size_t name_size,
+                      char *error_out, size_t error_size);
 
 /* SIGSTOP-style pause: thread parks on a condvar, PCM buffer is dropped
    so audio stops immediately (not after the buffer drains). Returns 0
