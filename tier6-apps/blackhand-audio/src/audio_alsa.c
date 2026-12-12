@@ -320,10 +320,12 @@ static void *pb_thread_main(void *arg) {
                     neighbour(pb_name, pb_skip < 0 ? -1 : 1, next, sizeof(next));
         if (go_on) {
             snprintf(pb_name, sizeof(pb_name), "%s", next);
+            /* A skip while paused plays. A pause in the track's last moments
+               (it ends the drain) stays: the next track waits for resume. */
+            if (pb_skip) pb_state = PB_PLAYING;
             pb_skip = 0;
             pb_position_ms = 0;
             pb_play_start_mono_ms = mono_ms();
-            pb_state = PB_PLAYING;   /* a skip while paused plays */
         }
         pthread_mutex_unlock(&pb_lock);
         if (!go_on) break;
