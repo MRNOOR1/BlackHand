@@ -165,6 +165,11 @@ static int wav_open(track *t, const char *path) {
         if (fread(h, 1, 8, t->f) != 8) return -1;
         uint32_t size = le32(h + 4);
         if (!memcmp(h, "data", 4)) {
+            long here = ftell(t->f);
+            if (size == 0 && fseek(t->f, 0, SEEK_END) == 0) {   /* a memo cut off by power loss */
+                size = (uint32_t)(ftell(t->f) - here);
+                fseek(t->f, here, SEEK_SET);
+            }
             t->left = size;
             return fmt ? 0 : -1;
         }
@@ -485,7 +490,6 @@ static uint32_t        rc_sample_rate = 48000;
 static uint16_t        rc_channels = REC_CHANNELS_DEFAULT;
 
 /* Elapsed clock — same model as playback. */
-static int64_t         rc_position_ms = 0;
 static int64_t         rc_record_start_mono_ms = 0;
 
 /* The earphones' microphone (HFP). SCO runs at 16 kHz with mSBC, else 8 kHz. */
@@ -583,7 +587,6 @@ static void *rc_thread_main(void *arg) {
 
     pthread_mutex_lock(&rc_lock);
     if (rc_state == RC_RECORDING) {
-        rc_position_ms += (mono_ms() - rc_record_start_mono_ms);
     }
     if (rc_file) {
         dlog("rec: stopping, total captured = %u bytes", rc_data_bytes);
@@ -646,7 +649,6 @@ int audio_record_start(const char *path) {
     rc_failed = 0;
     rc_data_bytes = 0;
 
-    rc_position_ms = 0;
     rc_record_start_mono_ms = mono_ms();
     rc_stop_request = 0;
     rc_state = RC_RECORDING;
@@ -677,6 +679,13 @@ int audio_record_stop(void) {
     return audio_record_error() ? -1 : 0;
 }
 
+int audio_record_elapsed_ms(void) {
+    pthread_mutex_lock(&rc_lock);
+    int64_t e = rc_state == RC_RECORDING ? mono_ms() - rc_record_start_mono_ms : 0;
+    pthread_mutex_unlock(&rc_lock);
+    return (int)e;
+}
+
 int audio_is_recording(void) {
     pthread_mutex_lock(&rc_lock);
     int r = (rc_state == RC_RECORDING);
@@ -691,6 +700,7 @@ int audio_init(void) {
     mpg123_init();   /* needed before libmpg123 1.27; harmless after */
     mkdir(MEDIA_DIR, 0700);
     mkdir(MUSIC_DIR, 0700);
+    mkdir(MEMOS_DIR, 0700);
     audio_buttons_start();
     return 0;
 }

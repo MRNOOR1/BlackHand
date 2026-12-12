@@ -8,23 +8,28 @@
  *   play_pause      — pause current playback (real pause, byte-offset held)
  *   play_resume     — resume from where pause held
  *   play_stop       — stop playback entirely
- *   record_start    — start recording ({"file": "..."})
+ *   memo.list       — [{name, secs}] in /data/media/memos, newest first
+ *   memo.record     — stops playing, records a new memo; returns its name
+ *   memo.play       — play one ({"name": "..."})
+ *   memo.delete     — delete one ({"name": "..."})
  *   record_stop     — stop recording and finalise the WAV header
  *   volume          — set master volume ({"volume": 0–100})
  *   status          — returns
  *     { "playing": bool, "paused": bool, "recording": bool,
- *       "elapsed_ms": int, "volume": int,
+ *       "elapsed_ms": int, "record_ms": int, "volume": int,
  *       "dir": "music"|"memos"|"", "name": the track, "error": "" or why
  *       playing stopped early, e.g. "NO EARPHONES" }
  */
 
 #include <dirent.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "ipc_dispatch.h"
 #include "cJSON.h"
 #include "audio_alsa.h"
@@ -58,7 +63,10 @@ static void handle_music_play(int fd, cJSON *req);
 static void handle_play_pause(int fd, cJSON *req);
 static void handle_play_resume(int fd, cJSON *req);
 static void handle_play_stop(int fd, cJSON *req);
-static void handle_record_start(int fd, cJSON *req);
+static void handle_memo_list(int fd, cJSON *req);
+static void handle_memo_record(int fd, cJSON *req);
+static void handle_memo_play(int fd, cJSON *req);
+static void handle_memo_delete(int fd, cJSON *req);
 static void handle_record_stop(int fd, cJSON *req);
 static void handle_volume(int fd, cJSON *req);
 static void handle_status(int fd, cJSON *req);
@@ -75,7 +83,10 @@ static struct handler table[] = {
     {"play_pause",    handle_play_pause},
     {"play_resume",   handle_play_resume},
     {"play_stop",     handle_play_stop},
-    {"record_start",  handle_record_start},
+    {"memo.list",     handle_memo_list},
+    {"memo.record",   handle_memo_record},
+    {"memo.play",     handle_memo_play},
+    {"memo.delete",   handle_memo_delete},
     {"record_stop",   handle_record_stop},
     {"volume",        handle_volume},
     {"status",        handle_status},
@@ -144,11 +155,11 @@ void dispatch(int fd, cJSON *req)
        param, include it so the log line is meaningful on its own. */
     if (strcmp(method, "status") != 0) {
         cJSON *params = cJSON_GetObjectItem(req, "params");
-        cJSON *file_item = params ? cJSON_GetObjectItem(params, "file") : NULL;
+        cJSON *file_item = params ? cJSON_GetObjectItem(params, "name") : NULL;
         cJSON *vol_item  = params ? cJSON_GetObjectItem(params, "volume") : NULL;
         char line[256];
         if (file_item && cJSON_IsString(file_item)) {
-            snprintf(line, sizeof(line), "%s file=%s", method, file_item->valuestring);
+            snprintf(line, sizeof(line), "%s name=%s", method, file_item->valuestring);
         } else if (vol_item && cJSON_IsNumber(vol_item)) {
             snprintf(line, sizeof(line), "%s volume=%d", method, vol_item->valueint);
         } else {
@@ -256,13 +267,69 @@ static void handle_play_stop(int fd, cJSON *req) {
     send_result(fd, req, "ok");
 }
 
-static void handle_record_start(int fd, cJSON *req) {
-    const char *file = param_string(req, "file");
-    if (!file) { send_error(fd, "missing 'file' param"); return; }
-    if (audio_record_start(file) < 0) {
-        send_error(fd, "record_start failed");
-        return;
+/* Length from the header's rate and the file's size, so a memo cut off by
+   power loss (its header still says 0 bytes) shows its real length. */
+static int memo_secs(const char *name) {
+    char path[sizeof(MEMOS_DIR) + TRACK_NAME_MAX + 8];
+    unsigned char h[44];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s/%s", MEMOS_DIR, name);
+    FILE *f = fopen(path, "rb");
+    int ok = f && fread(h, 1, 44, f) == 44 && fstat(fileno(f), &st) == 0;
+    if (f) fclose(f);
+    if (!ok) return 0;
+    uint32_t byte_rate = h[28] | h[29] << 8 | h[30] << 16 | (uint32_t)h[31] << 24;
+    return byte_rate ? (int)((st.st_size - 44) / byte_rate) : 0;
+}
+
+/* 100 memos fit one reply easily: their names are dates. */
+static void handle_memo_list(int fd, cJSON *req) {
+    cJSON *names = list_tracks(MEMOS_DIR, 100), *n;
+    cJSON *list = cJSON_CreateArray();
+    cJSON_ArrayForEach(n, names) {   /* names are dates: the newest is last */
+        cJSON *m = cJSON_CreateObject();
+        cJSON_AddStringToObject(m, "name", n->valuestring);
+        cJSON_AddNumberToObject(m, "secs", memo_secs(n->valuestring));
+        cJSON_InsertItemInArray(list, 0, m);
     }
+    cJSON_Delete(names);
+    send_result_json(fd, req, list);
+}
+
+/* Named by the local time it starts, e.g. 2026-12-12_14-05-33.wav. The
+   earphones can't play and record at once: playing stops. */
+static void handle_memo_record(int fd, cJSON *req) {
+    char name[32], path[sizeof(MEMOS_DIR) + 40];
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S.wav", &tm);
+    snprintf(path, sizeof(path), "%s/%s", MEMOS_DIR, name);
+    audio_play_stop();
+    mkdir(MEMOS_DIR, 0700);
+    if (audio_record_start(path) < 0) { send_error(fd, "no microphone"); return; }
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "name", name);
+    send_result_json(fd, req, r);
+}
+
+static void handle_memo_play(int fd, cJSON *req) {
+    const char *name = param_string(req, "name");
+    if (!audio_is_track(name)) { send_error(fd, "bad name"); return; }
+    if (audio_is_recording()) { send_error(fd, "recording"); return; }
+    if (audio_play(MEMOS_DIR, name) < 0) { send_error(fd, "no earphones"); return; }
+    send_result(fd, req, "ok");
+}
+
+static void handle_memo_delete(int fd, cJSON *req) {
+    const char *name = param_string(req, "name");
+    char path[sizeof(MEMOS_DIR) + TRACK_NAME_MAX + 8], dir[8], playing[TRACK_NAME_MAX + 1], error[32];
+    if (!audio_is_track(name)) { send_error(fd, "bad name"); return; }
+    if (audio_is_recording()) { send_error(fd, "recording"); return; }
+    audio_play_track(dir, sizeof(dir), playing, sizeof(playing), error, sizeof(error));
+    if (!strcmp(dir, "memos") && !strcmp(playing, name)) audio_play_stop();
+    snprintf(path, sizeof(path), "%s/%s", MEMOS_DIR, name);
+    if (unlink(path) != 0) { send_error(fd, "delete failed"); return; }
     send_result(fd, req, "ok");
 }
 
@@ -292,6 +359,7 @@ static void handle_status(int fd, cJSON *req) {
     cJSON_AddBoolToObject  (s, "recording",  audio_is_recording());
     cJSON_AddBoolToObject  (s, "record_error", audio_record_error());
     cJSON_AddNumberToObject(s, "elapsed_ms", audio_play_elapsed_ms());
+    cJSON_AddNumberToObject(s, "record_ms",  audio_record_elapsed_ms());
     cJSON_AddNumberToObject(s, "volume",     audio_get_volume());
     char dir[8], name[TRACK_NAME_MAX + 1], error[32];
     audio_play_track(dir, sizeof(dir), name, sizeof(name), error, sizeof(error));
