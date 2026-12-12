@@ -13,17 +13,17 @@
  *      ▲                        │ stop                │
  *      └────────────────────────┴──────── resume ─────┘
  *
- *   RC_IDLE ──record_start──▶ RC_RECORDING ──pause──▶ RC_PAUSED
- *      ▲                          │ stop                 │
- *      └──────────────────────────┴──────── resume ──────┘
+ *   RC_IDLE ──record_start──▶ RC_RECORDING ──stop──▶ RC_IDLE
  *
  * Pause is a condvar wait inside the I/O thread — no PCM close, no
  * file close, no restart-from-zero. Resume re-prepares the PCM and
  * keeps going from the current byte offset.
+ *
+ * Sound is the earphones': the carrier has no speaker or microphone for
+ * the CM4. bluez-alsa's "bluealsa" PCM is the last connected device.
  */
 
 #include "audio_alsa.h"
-#include "bt_route.h"
 
 #include <alsa/asoundlib.h>
 #include <stdio.h>
@@ -74,16 +74,6 @@ static void dlog(const char *fmt, ...) {
     va_end(ap2);
     fputc('\n', stderr);
 }
-
-/* ───────────────────────── audio routing ─────────────────────────
-
-   The daemon does not pick a card number itself. rcS writes
-   /etc/asound.conf at boot with pcm.!default / ctl.!default pointing at
-   the USB card when one is present and at the onboard bcm2835 (card 0)
-   otherwise. Opening the ALSA "default" PCM/ctl therefore routes exactly
-   like the UI MP3 path (out123 also opens "default"), works for card 0,
-   and follows the BT re-route that bluetooth_service.c writes into the
-   same file. */
 
 /* ───────────────────────── mixer / volume ───────────────────────── */
 
@@ -234,7 +224,6 @@ static uint32_t        pb_byte_rate  = 1;
    bumped by (now - play_start_mono_ms) whenever we read or transition. */
 static int64_t         pb_position_ms = 0;
 static int64_t         pb_play_start_mono_ms = 0;
-static int             pb_seek_request_ms = -1;
 
 /* Compute the live position. Caller must hold pb_lock. */
 static int64_t pb_live_position_ms_locked(void) {
@@ -244,27 +233,11 @@ static int64_t pb_live_position_ms_locked(void) {
     return pb_position_ms;
 }
 
-/* Open the right PCM device for playback. Routing decision lives here.
-   Tries BT A2DP first if a sink is connected; falls back to USB if the
-   BT open fails (stale bluealsa registration, headset just dropped, …).
-   Returns 0 on success. */
+/* plug converts the file's rate and channels to what the earphones take. */
 static int pb_open_pcm(void) {
-    char dev[64];
-    char mac[24] = {0};
-
-    if (bt_route_find_a2dp_sink(mac, sizeof(mac))) {
-        snprintf(dev, sizeof(dev), "bluealsa:DEV=%s,PROFILE=a2dp", mac);
-        dlog("play routing → BT A2DP (%s)", mac);
-        int err = snd_pcm_open(&pb_pcm, dev, SND_PCM_STREAM_PLAYBACK, 0);
-        if (err == 0) return 0;
-        dlog("play: bluealsa open failed (%s) — falling back to USB", snd_strerror(err));
-        pb_pcm = NULL;
-    }
-
-    dlog("play routing → default (asound.conf)");
-    int err = snd_pcm_open(&pb_pcm, "default", SND_PCM_STREAM_PLAYBACK, 0);
+    int err = snd_pcm_open(&pb_pcm, "plug:bluealsa", SND_PCM_STREAM_PLAYBACK, 0);
     if (err < 0) {
-        dlog("play: pcm_open(default): %s", snd_strerror(err));
+        dlog("play: no earphones (%s)", snd_strerror(err));
         pb_pcm = NULL;
         return -1;
     }
@@ -369,30 +342,13 @@ static void *pb_thread_main(void *arg) {
             break;
         }
 
-        int seek_ms = pb_seek_request_ms;
-        pb_seek_request_ms = -1;
-
         pthread_mutex_unlock(&pb_lock);
 
-        if (seek_ms >= 0) {
-            off_t target = pb_data_start + ((off_t)seek_ms * pb_byte_rate / 1000);
-            off_t end    = pb_data_start + (off_t)pb_data_size;
-            if (target < pb_data_start) target = pb_data_start;
-            if (target > end)           target = end;
-            /* Frame-align to avoid garbled output on 16/24/32-bit formats. */
-            off_t off = target - pb_data_start;
-            off -= (off % (off_t)frame_bytes);
-            target = pb_data_start + off;
 
-            fseeko(pb_file, target, SEEK_SET);
-            snd_pcm_drop(pb_pcm);
-            snd_pcm_prepare(pb_pcm);
-        }
 
         /* Bound the read to the parsed data-chunk length. Reading to
            physical EOF would play any trailing chunks (LIST/INFO/id3…)
-           as noise. Using the live file offset keeps this correct across
-           seeks. Truncating remaining/frame_bytes drops a partial frame. */
+           as noise. Truncating remaining/frame_bytes drops a partial frame. */
         off_t pos = ftello(pb_file);
         off_t data_end = pb_data_start + (off_t)pb_data_size;
         if (pos >= data_end) { dlog("play: end of data chunk"); break; }
@@ -479,7 +435,6 @@ int audio_play_start(const char *path) {
 
     pb_position_ms = 0;
     pb_play_start_mono_ms = mono_ms();
-    pb_seek_request_ms = -1;
     pb_stop_request = 0;
     pb_state = PB_PLAYING;
     pthread_mutex_unlock(&pb_lock);
@@ -533,24 +488,6 @@ int audio_play_stop(void) {
     return 0;
 }
 
-int audio_play_seek(int position_ms) {
-    if (position_ms < 0) position_ms = 0;
-    pthread_mutex_lock(&pb_lock);
-    if (pb_state == PB_IDLE) {
-        pthread_mutex_unlock(&pb_lock);
-        return -1;
-    }
-    pb_seek_request_ms = position_ms;
-    pb_position_ms = position_ms;
-    if (pb_state == PB_PLAYING) {
-        pb_play_start_mono_ms = mono_ms();
-    }
-    /* If paused, wake the thread so it picks up the seek immediately —
-       no, leave it parked, the seek will apply on resume. */
-    pthread_mutex_unlock(&pb_lock);
-    return 0;
-}
-
 int audio_is_playing(void) {
     pthread_mutex_lock(&pb_lock);
     int r = (pb_state == PB_PLAYING);
@@ -580,10 +517,9 @@ int audio_play_elapsed_ms(void) {
 #define REC_BITS              16
 #define REC_PERIOD            1024
 
-typedef enum { RC_IDLE, RC_RECORDING, RC_PAUSED } rc_state_t;
+typedef enum { RC_IDLE, RC_RECORDING } rc_state_t;
 
 static pthread_mutex_t rc_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  rc_resume_cv = PTHREAD_COND_INITIALIZER;
 static rc_state_t      rc_state = RC_IDLE;
 static int rc_failed = 0;
 
@@ -600,92 +536,28 @@ static uint16_t        rc_channels = REC_CHANNELS_DEFAULT;
 static int64_t         rc_position_ms = 0;
 static int64_t         rc_record_start_mono_ms = 0;
 
-/* Whether ANY capture device was available at daemon init. On this board
-   the only card is bcm2835 (playback-only), so this is 0 unless a USB mic
-   or BT SCO headset is present. Probed once in audio_init(); exposed to the
-   UI via the status "capture" field so the record button can be disabled. */
-static int             rc_capture_available = 0;
-
-/* Probe once: can we open a capture PCM at all? A BT SCO headset can also
-   provide capture, so treat a connected HFP mic as capture-available too. */
-static int rc_probe_capture(void) {
-    char mac[24] = {0};
-    if (bt_route_find_hfp_mic(mac, sizeof(mac))) return 1;
-
-    snd_pcm_t *probe = NULL;
-    int err = snd_pcm_open(&probe, "default", SND_PCM_STREAM_CAPTURE,
-                           SND_PCM_NONBLOCK);
-    if (err < 0) return 0;
-    snd_pcm_close(probe);
-    return 1;
-}
-
-int audio_has_capture(void) {
-    /* While no capture device is known, re-probe at most every 2 s. A USB
-       headset (or BT SCO mic) attached AFTER boot would otherwise never be
-       seen: the UI hides the record button while capture==0, so the user can
-       never trigger a re-check by hand — a deadlock. Costs nothing once a
-       capture device is found (the branch stops running). */
-    if (!rc_capture_available) {
-        static int64_t last_probe_ms = 0;
-        int64_t now = mono_ms();
-        if (last_probe_ms == 0 || now - last_probe_ms >= 2000) {
-            last_probe_ms = now;
-            rc_capture_available = rc_probe_capture();
-        }
-    }
-    return rc_capture_available;
-}
-
-/* Open the right capture PCM device. Tries BT SCO first; falls back to
-   USB capture if that fails. Returns 0 on success, fills *sample_rate_out
-   with the rate we agreed with the device. */
+/* The earphones' microphone (HFP). SCO runs at 16 kHz with mSBC, else 8 kHz. */
 static int rc_open_pcm(uint32_t *sample_rate_out, uint16_t *channels_out) {
-    char dev[64];
-    char mac[24] = {0};
-    uint16_t want_channels = REC_CHANNELS_DEFAULT;
-    uint32_t want_rate;
-
-    if (bt_route_find_hfp_mic(mac, sizeof(mac))) {
-        snprintf(dev, sizeof(dev), "bluealsa:DEV=%s,PROFILE=sco", mac);
-        want_rate = 16000; /* HFP SCO mSBC max */
-        dlog("rec routing → BT SCO (%s)", mac);
-        int err = snd_pcm_open(&rc_pcm, dev, SND_PCM_STREAM_CAPTURE, 0);
+    static const uint32_t RATES[] = { 16000, 8000 };
+    int err = snd_pcm_open(&rc_pcm, "bluealsa:PROFILE=sco", SND_PCM_STREAM_CAPTURE, 0);
+    if (err < 0) {
+        dlog("rec: no microphone (%s)", snd_strerror(err));
+        rc_pcm = NULL;
+        return -1;
+    }
+    for (int i = 0; i < 2; i++) {
+        err = snd_pcm_set_params(rc_pcm, REC_FORMAT, SND_PCM_ACCESS_RW_INTERLEAVED,
+                                 REC_CHANNELS_DEFAULT, RATES[i], 0, 500000);
         if (err == 0) {
-            err = snd_pcm_set_params(rc_pcm, REC_FORMAT, SND_PCM_ACCESS_RW_INTERLEAVED,
-                                      want_channels, want_rate, 1, 500000);
-            if (err == 0) {
-                *sample_rate_out = want_rate;
-                *channels_out    = want_channels;
-                return 0;
-            }
-            dlog("rec: SCO set_params failed (%s) — falling back to USB", snd_strerror(err));
-            snd_pcm_close(rc_pcm);
-        } else {
-            dlog("rec: SCO open failed (%s) — falling back to USB", snd_strerror(err));
+            *sample_rate_out = RATES[i];
+            *channels_out    = REC_CHANNELS_DEFAULT;
+            return 0;
         }
-        rc_pcm = NULL;
     }
-
-    want_rate = 48000;
-    dlog("rec routing → default (asound.conf)");
-    int err = snd_pcm_open(&rc_pcm, "default", SND_PCM_STREAM_CAPTURE, 0);
-    if (err < 0) {
-        dlog("rec: capture pcm_open(default): %s", snd_strerror(err));
-        rc_pcm = NULL;
-        return -1;
-    }
-    err = snd_pcm_set_params(rc_pcm, REC_FORMAT, SND_PCM_ACCESS_RW_INTERLEAVED,
-                              want_channels, want_rate, 1, 500000);
-    if (err < 0) {
-        dlog("rec: capture set_params: %s", snd_strerror(err));
-        snd_pcm_close(rc_pcm);
-        rc_pcm = NULL;
-        return -1;
-    }
-    *sample_rate_out = want_rate;
-    *channels_out    = want_channels;
-    return 0;
+    dlog("rec: set_params: %s", snd_strerror(err));
+    snd_pcm_close(rc_pcm);
+    rc_pcm = NULL;
+    return -1;
 }
 
 static void *rc_thread_main(void *arg) {
@@ -709,9 +581,6 @@ static void *rc_thread_main(void *arg) {
 
     while (1) {
         pthread_mutex_lock(&rc_lock);
-        while (rc_state == RC_PAUSED && !rc_stop_request) {
-            pthread_cond_wait(&rc_resume_cv, &rc_lock);
-        }
         if (rc_stop_request) {
             pthread_mutex_unlock(&rc_lock);
             break;
@@ -794,25 +663,6 @@ int audio_record_start(const char *path) {
     if (previous != 0) pthread_join(previous, NULL);
     pthread_mutex_lock(&rc_lock);
 
-    /* Fast-fail when there is no capture device rather than creating a
-       zero-byte file and blocking on an open that can't succeed. A USB
-       headset or BT SCO mic attached after init still provides capture, so
-       re-probe here before giving up. */
-    if (!rc_capture_available) {
-        /* rc_probe_capture() covers BOTH a BT SCO mic and an ALSA capture
-           device, so a USB headset attached after init is picked up too. */
-        rc_capture_available = rc_probe_capture();
-        if (!rc_capture_available) {
-            static int logged = 0;
-            if (!logged) {
-                dlog("record_start: no capture device available — rejecting");
-                logged = 1;
-            }
-            pthread_mutex_unlock(&rc_lock);
-            return -1;
-        }
-    }
-
     dlog("record_start: %s", path);
     int file_fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
     rc_file = file_fd < 0 ? NULL : fdopen(file_fd, "wb");
@@ -861,39 +711,9 @@ int audio_record_start(const char *path) {
     return 0;
 }
 
-int audio_record_pause(void) {
-    pthread_mutex_lock(&rc_lock);
-    if (rc_state != RC_RECORDING) {
-        pthread_mutex_unlock(&rc_lock);
-        return -1;
-    }
-    rc_position_ms += (mono_ms() - rc_record_start_mono_ms);
-    rc_state = RC_PAUSED;
-    /* Drop under the lock to discard the ~200 ms of audio the kernel
-       has buffered. Resume's next readi picks up fresh audio. */
-    if (rc_pcm) snd_pcm_drop(rc_pcm);
-    pthread_mutex_unlock(&rc_lock);
-    return 0;
-}
-
-int audio_record_resume(void) {
-    pthread_mutex_lock(&rc_lock);
-    if (rc_state != RC_PAUSED) {
-        pthread_mutex_unlock(&rc_lock);
-        return -1;
-    }
-    if (rc_pcm) snd_pcm_prepare(rc_pcm);
-    rc_record_start_mono_ms = mono_ms();
-    rc_state = RC_RECORDING;
-    pthread_cond_broadcast(&rc_resume_cv);
-    pthread_mutex_unlock(&rc_lock);
-    return 0;
-}
-
 int audio_record_stop(void) {
     pthread_mutex_lock(&rc_lock);
     rc_stop_request = 1;
-    pthread_cond_broadcast(&rc_resume_cv);
     /* Drop under the lock so the thread's cleanup can't race with us
        (it also takes rc_lock when it closes rc_pcm). */
     if (rc_pcm) snd_pcm_drop(rc_pcm);
@@ -916,10 +736,7 @@ int audio_is_recording(void) {
 
 int audio_init(void) {
     dlog("─── audio daemon starting ───");
-    dlog("audio_init: playback/capture via ALSA \"default\" (asound.conf)");
     mixer_try_attach();
-    rc_capture_available = rc_probe_capture();
-    dlog("audio_init: capture available = %d", rc_capture_available);
     return 0;
 }
 
