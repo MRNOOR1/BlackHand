@@ -3,7 +3,8 @@
  *
  * JSON-RPC methods exposed by this service:
  *   ping            — returns "pong"
- *   play_start      — start playing a WAV file ({"file": "..."})
+ *   music.list      — the tracks in /data/media/music, in play order
+ *   music.play      — play one ({"name": "..."}), then the ones after it
  *   play_pause      — pause current playback (real pause, byte-offset held)
  *   play_resume     — resume from where pause held
  *   play_stop       — stop playback entirely
@@ -12,9 +13,12 @@
  *   volume          — set master volume ({"volume": 0–100})
  *   status          — returns
  *     { "playing": bool, "paused": bool, "recording": bool,
- *       "elapsed_ms": int, "volume": int }
+ *       "elapsed_ms": int, "volume": int,
+ *       "dir": "music"|"memos"|"", "name": the track, "error": "" or why
+ *       playing stopped early, e.g. "NO EARPHONES" }
  */
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,7 +53,8 @@ static void ipclog(const char *line) {
 }
 
 static void handle_ping(int fd, cJSON *req);
-static void handle_play_start(int fd, cJSON *req);
+static void handle_music_list(int fd, cJSON *req);
+static void handle_music_play(int fd, cJSON *req);
 static void handle_play_pause(int fd, cJSON *req);
 static void handle_play_resume(int fd, cJSON *req);
 static void handle_play_stop(int fd, cJSON *req);
@@ -65,7 +70,8 @@ struct handler {
 
 static struct handler table[] = {
     {"ping",          handle_ping},
-    {"play_start",    handle_play_start},
+    {"music.list",    handle_music_list},
+    {"music.play",    handle_music_play},
     {"play_pause",    handle_play_pause},
     {"play_resume",   handle_play_resume},
     {"play_stop",     handle_play_stop},
@@ -193,13 +199,39 @@ static int param_int(cJSON *req, const char *key, int *out) {
     return 0;
 }
 
-static void handle_play_start(int fd, cJSON *req) {
-    const char *file = param_string(req, "file");
-    if (!file) { send_error(fd, "missing 'file' param"); return; }
-    if (audio_play_start(file) < 0) {
-        send_error(fd, "play_start failed");
-        return;
+static int by_name(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* Names of the tracks in dir, sorted, at most `max`. */
+static cJSON *list_tracks(const char *dir, int max) {
+    char *names[max];
+    int n = 0;
+    DIR *d = opendir(dir);
+    struct dirent *e;
+
+    while (d && n < max && (e = readdir(d)))
+        if (audio_is_track(e->d_name) && (names[n] = strdup(e->d_name))) n++;
+    if (d) closedir(d);
+    qsort(names, n, sizeof(names[0]), by_name);
+    cJSON *list = cJSON_CreateArray();
+    for (int i = 0; i < n; i++) {
+        cJSON_AddItemToArray(list, cJSON_CreateString(names[i]));
+        free(names[i]);
     }
+    return list;
+}
+
+/* 150 names of at most 120 bytes fit one reply. */
+static void handle_music_list(int fd, cJSON *req) {
+    send_result_json(fd, req, list_tracks(MUSIC_DIR, 150));
+}
+
+static void handle_music_play(int fd, cJSON *req) {
+    const char *name = param_string(req, "name");
+    if (!audio_is_track(name)) { send_error(fd, "bad name"); return; }
+    if (audio_is_recording()) { send_error(fd, "recording"); return; }
+    if (audio_play(MUSIC_DIR, name) < 0) { send_error(fd, "no earphones"); return; }
     send_result(fd, req, "ok");
 }
 
@@ -261,6 +293,11 @@ static void handle_status(int fd, cJSON *req) {
     cJSON_AddBoolToObject  (s, "record_error", audio_record_error());
     cJSON_AddNumberToObject(s, "elapsed_ms", audio_play_elapsed_ms());
     cJSON_AddNumberToObject(s, "volume",     audio_get_volume());
+    char dir[8], name[TRACK_NAME_MAX + 1], error[32];
+    audio_play_track(dir, sizeof(dir), name, sizeof(name), error, sizeof(error));
+    cJSON_AddStringToObject(s, "dir", dir);
+    cJSON_AddStringToObject(s, "name", name);
+    cJSON_AddStringToObject(s, "error", error);
     send_result_json(fd, req, s);
 }
 

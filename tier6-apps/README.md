@@ -14,6 +14,19 @@ and Tier 5 (the earphones, through bluez-alsa).
 | `ui/` | the NOTES screen, compiled into the tier 4 UI when tier 6 is in the build (`apps.h`) |
 | `services.conf` | starts audio |
 
+## blackhand-audio
+It owns `/data/media`: `music/` (copied in by `scp`) and `memos/`.
+
+| Method | Does |
+|---|---|
+| `music.list` | the `.mp3` and 16-bit `.wav` files in `music/`, sorted by name (at most 150, names up to 120 bytes) |
+| `music.play {name}` | plays it, then the ones after it in that order; a file that can't be played is skipped |
+| `play_pause`, `play_resume`, `play_stop` | as named |
+| `volume {volume}` | 0-100, on the samples (the earphones' own volume works on top); not kept over a restart |
+| `status` | `playing`, `paused`, `recording`, `elapsed_ms`, `volume`, `dir` ("music", "memos" or ""), `name`, and `error`: why playing last stopped early ("NO EARPHONES", "CAN'T PLAY") |
+
+Copy music in: `scp *.mp3 root@<board>:/data/media/music/`
+
 ## Notes
 Storage keeps them (`notes.*`, see tier 3), at most 100 of 2,000 bytes each.
 

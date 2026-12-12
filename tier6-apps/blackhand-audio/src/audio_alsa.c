@@ -9,7 +9,7 @@
  *
  * Engines are symmetric state machines:
  *
- *   PB_IDLE ──play_start──▶ PB_PLAYING ──pause──▶ PB_PAUSED
+ *   PB_IDLE ──play──▶ PB_PLAYING ──pause──▶ PB_PAUSED
  *      ▲                        │ stop                │
  *      └────────────────────────┴──────── resume ─────┘
  *
@@ -26,6 +26,9 @@
 #include "audio_alsa.h"
 
 #include <alsa/asoundlib.h>
+#include <dirent.h>
+#include <mpg123.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,124 +78,32 @@ static void dlog(const char *fmt, ...) {
     fputc('\n', stderr);
 }
 
-/* ───────────────────────── mixer / volume ───────────────────────── */
+/* ───────────────────────── volume ───────────────────────── */
 
-static snd_mixer_t      *mixer_handle = NULL;
-static snd_mixer_elem_t *master_elem  = NULL;
+/* Software volume, on the samples: the earphones' own volume works on top. */
+static pthread_mutex_t vol_lock = PTHREAD_MUTEX_INITIALIZER;
 static int current_volume = 50;
-
-#define VOLUME_FLOOR_MB (-3000)
-
-static void apply_volume(void) {
-    if (!master_elem) return;
-    long min_val, max_val;
-
-    if (snd_mixer_selem_get_playback_dB_range(master_elem, &min_val, &max_val) == 0
-        && max_val > min_val) {
-        long db_value;
-        if (current_volume == 0) {
-            db_value = min_val;
-        } else {
-            long floor = (min_val > VOLUME_FLOOR_MB) ? min_val : VOLUME_FLOOR_MB;
-            db_value = floor + (long)current_volume * (max_val - floor) / 100;
-        }
-        snd_mixer_selem_set_playback_dB_all(master_elem, db_value, 0);
-        return;
-    }
-    if (snd_mixer_selem_get_playback_volume_range(master_elem, &min_val, &max_val) == 0
-        && max_val > min_val) {
-        long raw = min_val + (long)current_volume * (max_val - min_val) / 100;
-        snd_mixer_selem_set_playback_volume_all(master_elem, raw);
-    }
-}
-
-static int mixer_try_attach(void) {
-    if (master_elem) return 0;
-    if (mixer_handle) {
-        snd_mixer_close(mixer_handle);
-        mixer_handle = NULL;
-    }
-
-    const char *mixer_card = "default";
-
-    int err = snd_mixer_open(&mixer_handle, 0);
-    if (err < 0) { mixer_handle = NULL; return -1; }
-
-    err = snd_mixer_attach(mixer_handle, mixer_card);
-    if (err < 0) {
-        snd_mixer_close(mixer_handle);
-        mixer_handle = NULL;
-        return -1;
-    }
-
-    snd_mixer_selem_register(mixer_handle, NULL, NULL);
-    snd_mixer_load(mixer_handle);
-
-    static const char * const PREFERRED[] = {
-        "Master", "Speaker", "Headphone", "PCM", "Front", NULL
-    };
-
-    snd_mixer_elem_t *elem = snd_mixer_first_elem(mixer_handle);
-    while (elem) {
-        const char *name = snd_mixer_selem_get_name(elem);
-        int has_vol = snd_mixer_selem_has_playback_volume(elem);
-        fprintf(stderr, "audio: mixer elem '%s' playback_vol=%d\n", name, has_vol);
-
-        if (has_vol) {
-            if (!master_elem) master_elem = elem;
-            for (int i = 0; PREFERRED[i]; i++) {
-                if (strcmp(name, PREFERRED[i]) == 0) {
-                    master_elem = elem;
-                    if (i == 0) goto found;
-                }
-            }
-        }
-        elem = snd_mixer_elem_next(elem);
-    }
-
-found:
-    if (master_elem) {
-        fprintf(stderr, "audio: using mixer control '%s' on %s\n",
-                snd_mixer_selem_get_name(master_elem), mixer_card);
-        apply_volume();
-        return 0;
-    }
-    fprintf(stderr, "audio: no volume control on %s\n", mixer_card);
-    return -1;
-}
 
 void audio_set_volume(int percent) {
     if (percent < 0) percent = 0;
     if (percent > 100) percent = 100;
+    pthread_mutex_lock(&vol_lock);
     current_volume = percent;
-    mixer_try_attach();
-    if (master_elem) apply_volume();
+    pthread_mutex_unlock(&vol_lock);
 }
 
 int audio_get_volume(void) {
-    if (!master_elem) return current_volume;
-    snd_mixer_handle_events(mixer_handle);
+    pthread_mutex_lock(&vol_lock);
+    int v = current_volume;
+    pthread_mutex_unlock(&vol_lock);
+    return v;
+}
 
-    long min_val, max_val;
-    if (snd_mixer_selem_get_playback_dB_range(master_elem, &min_val, &max_val) == 0
-        && max_val > min_val) {
-        long cur_db;
-        if (snd_mixer_selem_get_playback_dB(master_elem, SND_MIXER_SCHN_MONO, &cur_db) < 0)
-            return current_volume;
-        long floor = (min_val > VOLUME_FLOOR_MB) ? min_val : VOLUME_FLOOR_MB;
-        if (cur_db <= floor)       current_volume = 0;
-        else if (cur_db >= max_val) current_volume = 100;
-        else current_volume = (int)((cur_db - floor) * 100 / (max_val - floor));
-        return current_volume;
-    }
-    if (snd_mixer_selem_get_playback_volume_range(master_elem, &min_val, &max_val) == 0
-        && max_val > min_val) {
-        long cur_raw;
-        if (snd_mixer_selem_get_playback_volume(master_elem, SND_MIXER_SCHN_MONO, &cur_raw) < 0)
-            return current_volume;
-        current_volume = (int)((cur_raw - min_val) * 100 / (max_val - min_val));
-    }
-    return current_volume;
+/* Loudness goes with about the square of the gain: 50% sounds half as loud. */
+static void apply_volume(int16_t *s, size_t n) {
+    int v = audio_get_volume();
+    int64_t gain = (int64_t)v * v * 65536 / 10000;   /* 65536 is 1.0 */
+    for (size_t i = 0; i < n; i++) s[i] = (int16_t)((s[i] * gain) >> 16);
 }
 
 /* ───────────────────────── monotonic clock ───────────────────────── */
@@ -201,6 +112,105 @@ static int64_t mono_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+
+/* ───────────────────────── media files ───────────────────────── */
+
+int audio_is_track(const char *name) {
+    size_t n = name ? strlen(name) : 0;
+    return n > 4 && n <= TRACK_NAME_MAX && name[0] != '.' && !strchr(name, '/') &&
+           (!strcasecmp(name + n - 4, ".mp3") || !strcasecmp(name + n - 4, ".wav"));
+}
+
+/* The track after (step 1) or before (step -1) `name` in MUSIC_DIR, in the
+   order music.list gives. Read again each time: files come and go by scp. */
+static int neighbour(const char *name, int step, char *out, size_t size) {
+    DIR *d = opendir(MUSIC_DIR);
+    struct dirent *e;
+    int found = 0;
+
+    if (!d) return 0;
+    while ((e = readdir(d))) {
+        int c = strcmp(e->d_name, name) * step;
+        if (!audio_is_track(e->d_name) || c <= 0) continue;
+        if (!found || strcmp(e->d_name, out) * step < 0) {
+            snprintf(out, size, "%.*s", TRACK_NAME_MAX, e->d_name);
+            found = 1;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+/* One track read as 16-bit samples: MP3 through libmpg123, or a 16-bit PCM
+   WAV (what memos are). */
+typedef struct {
+    mpg123_handle *mh;      /* NULL for a WAV */
+    FILE *f;
+    uint32_t left;          /* WAV data bytes not read yet */
+    long rate;
+    int channels;
+} track;
+
+static uint32_t le32(const uint8_t *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
+
+static int wav_open(track *t, const char *path) {
+    uint8_t h[16];
+    int fmt = 0;
+
+    if (!(t->f = fopen(path, "rb")) || fread(h, 1, 12, t->f) != 12 ||
+        memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4))
+        return -1;
+    for (;;) {   /* chunks up to "data": "fmt " must say 16-bit PCM */
+        if (fread(h, 1, 8, t->f) != 8) return -1;
+        uint32_t size = le32(h + 4);
+        if (!memcmp(h, "data", 4)) {
+            t->left = size;
+            return fmt ? 0 : -1;
+        }
+        if (!memcmp(h, "fmt ", 4) && size >= 16) {
+            if (fread(h, 1, 16, t->f) != 16) return -1;
+            t->channels = h[2] | h[3] << 8;
+            t->rate = (long)le32(h + 4);
+            fmt = (h[0] | h[1] << 8) == 1 && (h[14] | h[15] << 8) == 16 && t->channels > 0;
+            size -= 16;
+        }
+        if (fseek(t->f, size + (size & 1), SEEK_CUR) != 0) return -1;   /* chunks are padded to even */
+    }
+}
+
+static int track_open(track *t, const char *path) {
+    size_t n = strlen(path);
+    int enc;
+
+    memset(t, 0, sizeof(*t));
+    if (strcasecmp(path + n - 4, ".mp3")) return wav_open(t, path);
+    if (!(t->mh = mpg123_new(NULL, NULL)) || mpg123_open(t->mh, path) != MPG123_OK ||
+        mpg123_getformat(t->mh, &t->rate, &t->channels, &enc) != MPG123_OK)
+        return -1;
+    mpg123_format_none(t->mh);   /* the same rate and channels, as 16-bit */
+    return mpg123_format(t->mh, t->rate, t->channels, MPG123_ENC_SIGNED_16) == MPG123_OK ? 0 : -1;
+}
+
+/* Frames read into buf; 0 at the end or on a bad file. */
+static size_t track_read(track *t, int16_t *buf, size_t frames) {
+    size_t frame = 2 * (size_t)t->channels, bytes = frames * frame, done = 0;
+
+    if (!t->mh) {
+        if (bytes > t->left) bytes = t->left;
+        done = fread(buf, 1, bytes - bytes % frame, t->f);
+        t->left -= (uint32_t)done;
+        return done / frame;
+    }
+    int rc;
+    do rc = mpg123_read(t->mh, buf, bytes, &done);
+    while (rc == MPG123_NEW_FORMAT && done == 0);
+    return rc == MPG123_OK || rc == MPG123_NEW_FORMAT || rc == MPG123_DONE ? done / frame : 0;
+}
+
+static void track_close(track *t) {
+    if (t->mh) mpg123_delete(t->mh);
+    if (t->f) fclose(t->f);
 }
 
 /* ───────────────────────── playback engine ───────────────────────── */
@@ -213,12 +223,12 @@ static pb_state_t      pb_state = PB_IDLE;
 
 static pthread_t       pb_thread_id = 0;
 static int             pb_stop_request = 0;
+static int             pb_skip = 0;            /* 1 next, -1 previous: a button */
 
 static snd_pcm_t      *pb_pcm = NULL;
-static FILE           *pb_file = NULL;
-static off_t           pb_data_start = 0;
-static uint32_t        pb_data_size  = 0;
-static uint32_t        pb_byte_rate  = 1;
+static const char     *pb_dir = MUSIC_DIR;     /* in MUSIC_DIR the next track follows */
+static char            pb_name[TRACK_NAME_MAX + 1];
+static const char     *pb_error = "";          /* why playing last stopped early */
 
 /* Elapsed clock: position_ms is the authoritative position; it gets
    bumped by (now - play_start_mono_ms) whenever we read or transition. */
@@ -233,159 +243,86 @@ static int64_t pb_live_position_ms_locked(void) {
     return pb_position_ms;
 }
 
-/* plug converts the file's rate and channels to what the earphones take. */
-static int pb_open_pcm(void) {
-    int err = snd_pcm_open(&pb_pcm, "plug:bluealsa", SND_PCM_STREAM_PLAYBACK, 0);
-    if (err < 0) {
-        dlog("play: no earphones (%s)", snd_strerror(err));
-        pb_pcm = NULL;
-        return -1;
+/* Plays one track to the end, unless stopped or skipped. Returns -1 when
+   the earphones are gone; a file that can't be played is skipped, leaving
+   pb_error set for when nothing plays after it. */
+static int pb_play_track(const char *path) {
+    int16_t buf[1024 * 2];
+    track t;
+    int rc = 0;
+
+    if (track_open(&t, path) != 0 ||
+        snd_pcm_set_params(pb_pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+                           (unsigned)t.channels, (unsigned)t.rate, 1, 500000) < 0) {
+        dlog("play: cannot play %s", path);
+        track_close(&t);
+        pb_error = "CAN'T PLAY";
+        return 0;
     }
-    return 0;
-}
-
-/* Parse the WAV header of pb_file. Fills in pb_data_start, pb_data_size,
-   pb_byte_rate, and out_channels/out_sample_rate/out_bits. Returns 0 on
-   success. On return, pb_file is positioned at the start of audio data. */
-static int pb_parse_wav(uint16_t *out_channels, uint32_t *out_sample_rate,
-                        uint16_t *out_bits) {
-    uint8_t riff[12];
-    if (fread(riff, 1, 12, pb_file) < 12) return -1;
-    if (memcmp(riff, "RIFF", 4) != 0 || memcmp(riff + 8, "WAVE", 4) != 0)
-        return -1;
-
-    uint16_t channels = 1, bits = 16;
-    uint32_t sample_rate = 48000;
-    int found_fmt = 0, found_data = 0;
-
-    while (!found_data) {
-        uint8_t id[4], sz_buf[4];
-        if (fread(id, 1, 4, pb_file) < 4 || fread(sz_buf, 1, 4, pb_file) < 4) break;
-        uint32_t sz = (uint32_t)sz_buf[0] | ((uint32_t)sz_buf[1] << 8) |
-                      ((uint32_t)sz_buf[2] << 16) | ((uint32_t)sz_buf[3] << 24);
-
-        if (memcmp(id, "fmt ", 4) == 0 && sz >= 16) {
-            uint8_t fb[16];
-            if (fread(fb, 1, 16, pb_file) < 16) return -1;
-            uint16_t afmt = (uint16_t)(fb[0] | (fb[1] << 8));
-            if (afmt != 1) return -1; /* PCM only */
-            channels    = (uint16_t)(fb[2]  | (fb[3]  << 8));
-            sample_rate = (uint32_t)(fb[4]  | (fb[5]  << 8) | (fb[6] << 16) | (fb[7] << 24));
-            bits        = (uint16_t)(fb[14] | (fb[15] << 8));
-            if (sz > 16) fseek(pb_file, (long)(sz - 16), SEEK_CUR);
-            found_fmt = 1;
-        } else if (memcmp(id, "data", 4) == 0) {
-            pb_data_start = ftello(pb_file);
-            pb_data_size  = sz;
-            found_data = 1;
-        } else {
-            fseek(pb_file, (long)sz, SEEK_CUR);
-        }
-    }
-    if (!found_fmt || !found_data) return -1;
-
-    pb_byte_rate = sample_rate * channels * (bits / 8);
-    if (pb_byte_rate == 0) return -1;
-    *out_channels = channels;
-    *out_sample_rate = sample_rate;
-    *out_bits = bits;
-    return 0;
-}
-
-static void *pb_thread_main(void *arg) {
-    (void)arg;
-
-    uint16_t channels = 1, bits = 16;
-    uint32_t sample_rate = 48000;
-    uint8_t *buf = NULL;
-    size_t   frame_bytes = 0;
-    const size_t period_frames = 1024;
-
-    pthread_mutex_lock(&pb_lock);
-    /* pb_file and pb_pcm were opened by play_start under lock before the
-       thread was created — they're guaranteed to be valid here. */
-    pthread_mutex_unlock(&pb_lock);
-
-    if (pb_parse_wav(&channels, &sample_rate, &bits) != 0) {
-        dlog("play: bad WAV header");
-        goto cleanup;
-    }
-    dlog("play: WAV %uHz %uch %ubit, data_size=%u",
-         sample_rate, (unsigned)channels, (unsigned)bits, pb_data_size);
-
-    snd_pcm_format_t fmt = (bits == 8)  ? SND_PCM_FORMAT_U8 :
-                           (bits == 24) ? SND_PCM_FORMAT_S24_3LE :
-                                          SND_PCM_FORMAT_S16_LE;
-
-    int err = snd_pcm_set_params(pb_pcm, fmt, SND_PCM_ACCESS_RW_INTERLEAVED,
-                                  channels, sample_rate, 1, 500000);
-    if (err < 0) {
-        dlog("play: set_params(%uHz %uch): %s",
-             sample_rate, (unsigned)channels, snd_strerror(err));
-        goto cleanup;
-    }
-
-    frame_bytes = (size_t)(channels * (bits / 8));
-    if (frame_bytes == 0) { dlog("play: zero frame_bytes"); goto cleanup; }
-    buf = malloc(period_frames * frame_bytes);
-    if (!buf) goto cleanup;
-
-    while (1) {
+    for (;;) {
         pthread_mutex_lock(&pb_lock);
-
-        /* Block here while paused. */
-        while (pb_state == PB_PAUSED && !pb_stop_request) {
+        while (pb_state == PB_PAUSED && !pb_stop_request && !pb_skip)
             pthread_cond_wait(&pb_resume_cv, &pb_lock);
-        }
-        if (pb_stop_request) {
-            pthread_mutex_unlock(&pb_lock);
+        int done = pb_stop_request || pb_skip;
+        pthread_mutex_unlock(&pb_lock);
+        if (done) break;
+
+        size_t n = track_read(&t, buf, 1024 * 2 / (size_t)t.channels);
+        if (n == 0) {
+            snd_pcm_drain(pb_pcm);   /* let the end be heard */
             break;
         }
-
-        pthread_mutex_unlock(&pb_lock);
-
-
-
-        /* Bound the read to the parsed data-chunk length. Reading to
-           physical EOF would play any trailing chunks (LIST/INFO/id3…)
-           as noise. Truncating remaining/frame_bytes drops a partial frame. */
-        off_t pos = ftello(pb_file);
-        off_t data_end = pb_data_start + (off_t)pb_data_size;
-        if (pos >= data_end) { dlog("play: end of data chunk"); break; }
-        size_t max_frames = (size_t)((data_end - pos) / (off_t)frame_bytes);
-        if (max_frames == 0) { dlog("play: end of data chunk"); break; }
-        size_t want = (period_frames < max_frames) ? period_frames : max_frames;
-
-        size_t got = fread(buf, frame_bytes, want, pb_file);
-        if (got == 0) { dlog("play: EOF reached"); break; }
-        snd_pcm_sframes_t w = snd_pcm_writei(pb_pcm, buf, (snd_pcm_uframes_t)got);
-        if (w < 0) {
-            w = snd_pcm_recover(pb_pcm, (int)w, 0);
-            if (w < 0) {
-                dlog("play: writei: %s", snd_strerror((int)w));
-                break;
-            }
+        apply_volume(buf, n * (size_t)t.channels);
+        snd_pcm_sframes_t w = snd_pcm_writei(pb_pcm, buf, n);
+        if (w < 0 && snd_pcm_recover(pb_pcm, (int)w, 0) < 0) {
+            pthread_mutex_lock(&pb_lock);
+            int asked = pb_stop_request || pb_skip || pb_state == PB_PAUSED;  /* a drop, not a failure */
+            pthread_mutex_unlock(&pb_lock);
+            if (asked) continue;
+            dlog("play: writei: %s", snd_strerror((int)w));
+            pb_error = "NO EARPHONES";
+            rc = -1;
+            break;
         }
     }
+    track_close(&t);
+    return rc;
+}
 
-    /* Let buffered audio finish unless we were explicitly stopped. */
-    pthread_mutex_lock(&pb_lock);
-    int stopped = pb_stop_request;
-    pthread_mutex_unlock(&pb_lock);
-    if (!stopped && pb_pcm) snd_pcm_drain(pb_pcm);
+/* The first track, then in MUSIC_DIR the ones after it, until the list
+   ends, stop is asked, or the earphones go. */
+static void *pb_thread_main(void *arg) {
+    (void)arg;
+    char path[sizeof(MUSIC_DIR) + TRACK_NAME_MAX + 8];
 
-cleanup:
-    free(buf);
+    for (;;) {
+        pthread_mutex_lock(&pb_lock);
+        snprintf(path, sizeof(path), "%s/%s", pb_dir, pb_name);
+        pthread_mutex_unlock(&pb_lock);
 
-    pthread_mutex_lock(&pb_lock);
-    if (pb_state == PB_PLAYING) {
-        /* Natural end-of-track: freeze position at the file's full length. */
-        pb_position_ms += (mono_ms() - pb_play_start_mono_ms);
+        int ok = pb_play_track(path) == 0;
+
+        pthread_mutex_lock(&pb_lock);
+        char next[TRACK_NAME_MAX + 1];
+        int go_on = ok && !pb_stop_request && !strcmp(pb_dir, MUSIC_DIR) &&
+                    neighbour(pb_name, pb_skip < 0 ? -1 : 1, next, sizeof(next));
+        if (go_on) {
+            snprintf(pb_name, sizeof(pb_name), "%s", next);
+            pb_skip = 0;
+            pb_position_ms = 0;
+            pb_play_start_mono_ms = mono_ms();
+            pb_state = PB_PLAYING;   /* a skip while paused plays */
+        }
+        pthread_mutex_unlock(&pb_lock);
+        if (!go_on) break;
     }
+
+    pthread_mutex_lock(&pb_lock);
     if (pb_pcm)  { snd_pcm_drop(pb_pcm); snd_pcm_close(pb_pcm); pb_pcm = NULL; }
-    if (pb_file) { fclose(pb_file); pb_file = NULL; }
     pb_state = PB_IDLE;
     pb_stop_request = 0;
+    pb_skip = 0;
+    pb_position_ms = 0;
     pb_play_start_mono_ms = 0;
     pthread_mutex_unlock(&pb_lock);
     return NULL;
@@ -407,47 +344,53 @@ static void pb_join_thread(void) {
     if (t != 0) pthread_join(t, NULL);
 }
 
-int audio_play_start(const char *path) {
-    if (!path) return -1;
+int audio_play(const char *dir, const char *name) {
+    if (!audio_is_track(name)) return -1;
 
-    /* Reap any previous playback thread before starting a new one. This
-       covers both an explicit stop AND a track that ended naturally:
-       pb_thread_main leaves pb_thread_id set until it is joined here, so
-       joining unconditionally prevents a leaked pthread per track.
-       pb_join_thread is a no-op when nothing is running. */
+    /* Reap any previous playback thread, stopped or finished, before
+       starting a new one. A no-op when nothing ever ran. */
     pb_join_thread();
 
     pthread_mutex_lock(&pb_lock);
-    dlog("play_start: %s", path);
-    pb_file = fopen(path, "rb");
-    if (!pb_file) {
-        dlog("play_start: cannot open %s: %s", path, strerror(errno));
+    dlog("play: %s/%s", dir, name);
+    /* plug converts the file's rate and channels to what the earphones take. */
+    int err = snd_pcm_open(&pb_pcm, "plug:bluealsa", SND_PCM_STREAM_PLAYBACK, 0);
+    if (err < 0) {
+        dlog("play: no earphones (%s)", snd_strerror(err));
+        pb_pcm = NULL;
+        pb_error = "NO EARPHONES";
         pthread_mutex_unlock(&pb_lock);
         return -1;
     }
-    if (pb_open_pcm() != 0) {
-        fclose(pb_file); pb_file = NULL;
-        pthread_mutex_unlock(&pb_lock);
-        return -1;
-    }
-
-    mixer_try_attach();
-
+    pb_dir = dir;
+    snprintf(pb_name, sizeof(pb_name), "%s", name);
+    pb_error = "";
     pb_position_ms = 0;
     pb_play_start_mono_ms = mono_ms();
     pb_stop_request = 0;
+    pb_skip = 0;
     pb_state = PB_PLAYING;
     pthread_mutex_unlock(&pb_lock);
 
     if (pthread_create(&pb_thread_id, NULL, pb_thread_main, NULL) != 0) {
         pthread_mutex_lock(&pb_lock);
         if (pb_pcm)  { snd_pcm_close(pb_pcm); pb_pcm = NULL; }
-        if (pb_file) { fclose(pb_file); pb_file = NULL; }
+        pb_thread_id = 0;
         pb_state = PB_IDLE;
         pthread_mutex_unlock(&pb_lock);
         return -1;
     }
     return 0;
+}
+
+void audio_play_skip(int step) {
+    pthread_mutex_lock(&pb_lock);
+    if (pb_state != PB_IDLE && !strcmp(pb_dir, MUSIC_DIR)) {
+        pb_skip = step < 0 ? -1 : 1;
+        pthread_cond_broadcast(&pb_resume_cv);
+        if (pb_pcm) snd_pcm_drop(pb_pcm);
+    }
+    pthread_mutex_unlock(&pb_lock);
 }
 
 int audio_play_pause(void) {
@@ -508,6 +451,15 @@ int audio_play_elapsed_ms(void) {
     pthread_mutex_unlock(&pb_lock);
     if (e < 0) e = 0;
     return (int)e;
+}
+
+void audio_play_track(char *dir_out, size_t dir_size, char *name_out, size_t name_size, char *error_out, size_t error_size) {
+    pthread_mutex_lock(&pb_lock);
+    int idle = pb_state == PB_IDLE;
+    snprintf(dir_out, dir_size, "%s", idle ? "" : strcmp(pb_dir, MUSIC_DIR) ? "memos" : "music");
+    snprintf(name_out, name_size, "%s", idle ? "" : pb_name);
+    snprintf(error_out, error_size, "%s", pb_error);
+    pthread_mutex_unlock(&pb_lock);
 }
 
 /* ───────────────────────── recording engine ───────────────────────── */
@@ -736,7 +688,9 @@ int audio_is_recording(void) {
 
 int audio_init(void) {
     dlog("─── audio daemon starting ───");
-    mixer_try_attach();
+    mpg123_init();   /* needed before libmpg123 1.27; harmless after */
+    mkdir(MEDIA_DIR, 0700);
+    mkdir(MUSIC_DIR, 0700);
     return 0;
 }
 

@@ -17,7 +17,7 @@
 # our extra flags on top of whatever Buildroot already set.
 CC     ?= $(CROSS_COMPILE)gcc
 override CFLAGS += -I$(STAGING_DIR)/usr/include/blackhand
-LIBS    = -L$(STAGING_DIR)/usr/lib -lblackhand-ipc -lasound
+LIBS    = -L$(STAGING_DIR)/usr/lib -lblackhand-ipc -lasound -lmpg123 -lpthread
 
 SRCS = main.c audio_alsa.c wav_file.c ipc_dispatch.c
 
