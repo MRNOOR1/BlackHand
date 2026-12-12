@@ -248,6 +248,13 @@ static int64_t pb_live_position_ms_locked(void) {
     return pb_position_ms;
 }
 
+/* status reads pb_error from another thread. */
+static void pb_set_error(const char *why) {
+    pthread_mutex_lock(&pb_lock);
+    pb_error = why;
+    pthread_mutex_unlock(&pb_lock);
+}
+
 /* Plays one track to the end, unless stopped or skipped. Returns -1 when
    the earphones are gone; a file that can't be played is skipped, leaving
    pb_error set for when nothing plays after it. */
@@ -261,7 +268,7 @@ static int pb_play_track(const char *path) {
                            (unsigned)t.channels, (unsigned)t.rate, 1, 500000) < 0) {
         dlog("play: cannot play %s", path);
         track_close(&t);
-        pb_error = "CAN'T PLAY";
+        pb_set_error("CAN'T PLAY");
         return 0;
     }
     for (;;) {
@@ -285,7 +292,7 @@ static int pb_play_track(const char *path) {
             pthread_mutex_unlock(&pb_lock);
             if (asked) continue;
             dlog("play: writei: %s", snd_strerror((int)w));
-            pb_error = "NO EARPHONES";
+            pb_set_error("NO EARPHONES");
             rc = -1;
             break;
         }
