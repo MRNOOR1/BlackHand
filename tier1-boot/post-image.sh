@@ -18,9 +18,13 @@ cp -r "${BINARIES_DIR}"/rpi-firmware/overlays/. "${BINARIES_DIR}/overlays/"
 DTC="$(dirname "${BINARIES_DIR}")/host/bin/linux-dtc"
 "${DTC}" -I dtb -O dts "${DTB}" 2>/dev/null | "${DTC}" -@ -I dts -O dtb -o "${DTB}.tmp" - 2>/dev/null
 mv "${DTB}.tmp" "${DTB}"
-# Not grep -q: it stops reading at the first match, dtc then dies on the
-# closed pipe and pipefail fails the build (about 1 build in 7).
-"${DTC}" -I dtb -O dts "${DTB}" 2>/dev/null | grep __symbols__ > /dev/null \
-    || { echo "post-image: ${DTB} has no __symbols__" >&2; exit 1; }
+# Consume the full dtc stream (avoid grep -q / early exit SIGPIPE under pipefail)
+# and verify __symbols__ contains real label mappings, not an empty node.
+"${DTC}" -I dtb -O dts "${DTB}" 2>/dev/null | awk '
+    /__symbols__[[:space:]]*\{/ { in_sym = 1; next }
+    in_sym && /\};/ { in_sym = 0 }
+    in_sym && /=[[:space:]]*"\// { found = 1 }
+    END { exit(found ? 0 : 1) }
+' || { echo "post-image: ${DTB} has no __symbols__ mappings" >&2; exit 1; }
 
 support/scripts/genimage.sh -c "${BOARD_DIR}/genimage.cfg"
