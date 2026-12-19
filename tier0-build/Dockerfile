@@ -2,9 +2,10 @@ FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# cmake, libevent-dev (for tmux below), libnotcurses-dev, libssl-dev and
-# pkg-config are only for make test: they build and run the UI on this
-# Linux host. Buildroot builds the device's own copies.
+# cmake, libevent-dev (for tmux below), libnotcurses-dev, libssl-dev,
+# libglib2.0-dev, libasound2-dev, libmpg123-dev and pkg-config are only for
+# make test: they build and run host tests on Linux. Buildroot builds the
+# device's own copies.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
@@ -20,7 +21,10 @@ RUN apt-get update \
         git \
         gawk \
         gzip \
+        libasound2-dev \
         libevent-dev \
+        libglib2.0-dev \
+        libmpg123-dev \
         libncurses-dev \
         libnotcurses-dev \
         libssl-dev \
@@ -29,7 +33,6 @@ RUN apt-get update \
         patch \
         pkg-config \
         python3 \
-        python3-pexpect \
         rsync \
         sed \
         tar \
