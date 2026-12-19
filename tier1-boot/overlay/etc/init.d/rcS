@@ -22,10 +22,10 @@ done
 touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/boot/logs
 mkdir -p "$LOGDIR" 2>/dev/null
 touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/tmp
-exec > "$LOGDIR/last-boot.log" 2>&1
+exec >> "$LOGDIR/last-boot.log" 2>&1
 
 # The kernel log, including init and the service manager, from boot onwards.
-cat /dev/kmsg > "$LOGDIR/dmesg.log" &
+cat /dev/kmsg >> "$LOGDIR/dmesg.log" &
 
 # Progress on the panel too, before the UI takes it over.
 say() { echo "$@"; echo "$@" > /dev/tty1; }
