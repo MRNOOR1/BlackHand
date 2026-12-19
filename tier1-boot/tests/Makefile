@@ -9,6 +9,7 @@ SVC = $(abspath build/svc)
 check: build/restart-policy.bin $(SVC)/svc-mgr
 	build/restart-policy.bin
 	sh svc-mgr.sh $(SVC)
+	sh rcs-logs.sh
 
 build/restart-policy.bin: $(INIT)/selftest.c $(INIT)/restart_policy.h
 	mkdir -p build
