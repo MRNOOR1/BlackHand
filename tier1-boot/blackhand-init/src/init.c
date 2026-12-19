@@ -11,6 +11,7 @@
  * handlers and no window where a signal can arrive unnoticed.
  * Messages go to the kernel log (dmesg), which rcS streams to disk.
  */
+#include "init_supervisor.h"
 #include "restart_policy.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -173,8 +174,8 @@ static void shut_down(int sig, pid_t svcmgr)
 int main(void)
 {
 	sigset_t sigs;
-	RestartGuard guard = { 0 };
-	pid_t svcmgr;
+	InitSupervisor sup = { 0 };
+	struct timespec now;
 	int fd;
 
 	if (getpid() != 1) {
@@ -204,30 +205,36 @@ int main(void)
 	setenv("TERM", "linux", 1);
 
 	run_rcs();
-	svcmgr = start_svcmgr();
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	init_try_start(&sup, now.tv_sec, start_svcmgr);
 
 	for (;;) {
-		int sig = sigwaitinfo(&sigs, NULL);
+		int sig;
+
+		if (sup.retry_pending && !sup.gave_up) {
+			struct timespec ts = { SVCMGR_RETRY_SEC, 0 };
+			sig = sigtimedwait(&sigs, NULL, &ts);
+		} else {
+			sig = sigwaitinfo(&sigs, NULL);
+		}
 
 		if (sig == SIGTERM || sig == SIGUSR1 || sig == SIGUSR2)
-			shut_down(sig, svcmgr);
-		if (sig != SIGCHLD)
-			continue;
-		pid_t old = svcmgr;
-		reap_all(&svcmgr);
-		if (old <= 0 || svcmgr != 0)
-			continue;
-
-		/* Its services are still running in its process group. Kill
-		 * them, or the new manager would start a second copy of each. */
-		kill(-old, SIGKILL);
-		struct timespec now;
-		clock_gettime(CLOCK_MONOTONIC, &now); /* rcS may move the wall clock */
-		if (restart_guard_exhausted(&guard, now.tv_sec)) {
-			klog("service manager keeps dying; giving up until reboot\n");
-			continue;
+			shut_down(sig, sup.svcmgr);
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if (sig == SIGCHLD) {
+			pid_t old = sup.svcmgr;
+			reap_all(&sup.svcmgr);
+			if (old > 0 && sup.svcmgr == 0) {
+				/* Its services are still running in its process group. Kill
+				 * and reap them, or the new manager would race or duplicate them. */
+				if (init_prepare_restart(&sup, old, now.tv_sec)) {
+					klog("service manager keeps dying; giving up until reboot\n");
+					continue;
+				}
+				klog("service manager died; restarting it\n");
+				init_try_start(&sup, now.tv_sec, start_svcmgr);
+			}
 		}
-		klog("service manager died; restarting it\n");
-		svcmgr = start_svcmgr();
+		init_on_tick(&sup, now.tv_sec, start_svcmgr);
 	}
 }

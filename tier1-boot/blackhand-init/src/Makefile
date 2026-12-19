@@ -4,7 +4,7 @@ CFLAGS ?= -O2 -Wall -Wextra
 
 all: blackhand-init blackhand-svc-mgr
 
-blackhand-init: init.c restart_policy.h
+blackhand-init: init.c restart_policy.h init_supervisor.h
 	$(CC) $(CFLAGS) -o $@ $<
 
 blackhand-svc-mgr: service_manager.c restart_policy.h
