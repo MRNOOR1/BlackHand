@@ -11,13 +11,13 @@
  * Started by blackhand-init, which restarts this program if it dies.
  */
 #define _GNU_SOURCE
+#include "kmsg_log.h"
 #include "restart_policy.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <pwd.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/prctl.h>
@@ -53,23 +53,8 @@ typedef struct {
 static Service services[MAX_SERVICES];
 static int n_services;
 
-static void slog(const char *fmt, ...)
-{
-	static int kmsg = -2;
-	char buf[320];
-	int n = snprintf(buf, sizeof(buf), "<6>svc-mgr: ");
-	va_list ap;
-
-	va_start(ap, fmt);
-	n += vsnprintf(buf + n, sizeof(buf) - n, fmt, ap);
-	va_end(ap);
-	if (n >= (int)sizeof(buf))
-		n = sizeof(buf) - 1;
-	if (kmsg == -2)
-		kmsg = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
-	if (kmsg < 0 || write(kmsg, buf, n) < 0)
-		(void)!write(STDERR_FILENO, buf + 3, n - 3);
-}
+static int kmsg = -2;
+#define slog(...) kmsg_log(&kmsg, "svc-mgr", __VA_ARGS__)
 
 static time_t now_sec(void)
 {

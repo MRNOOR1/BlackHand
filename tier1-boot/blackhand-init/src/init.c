@@ -12,11 +12,11 @@
  * Messages go to the kernel log (dmesg), which rcS streams to disk.
  */
 #include "init_supervisor.h"
+#include "kmsg_log.h"
 #include "restart_policy.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mount.h>
@@ -28,26 +28,12 @@
 
 #define SVCMGR     "/usr/bin/blackhand-svc-mgr"
 #define CLOCK_FILE "/var/lib/blackhand/clock"
-/* At least IPC_TIMEOUT_SEC (tier 3) + 2: a client blocked in an IPC call
- * only gets to handle SIGTERM once that call times out. */
+/* Independent 22-second client-drain budget: gives services blocked in
+ * synchronous I/O or IPC calls time to handle SIGTERM before SIGKILL. */
 #define SHUTDOWN_GRACE_SEC 22
 
 static int kmsg = -1;
-
-static void klog(const char *fmt, ...)
-{
-	char buf[256];
-	int n = snprintf(buf, sizeof(buf), "<6>init: ");
-	va_list ap;
-
-	va_start(ap, fmt);
-	n += vsnprintf(buf + n, sizeof(buf) - n, fmt, ap);
-	va_end(ap);
-	if (n >= (int)sizeof(buf))
-		n = sizeof(buf) - 1;
-	if (kmsg < 0 || write(kmsg, buf, n) < 0)
-		(void)!write(STDERR_FILENO, buf + 3, n - 3);
-}
+#define klog(...) kmsg_log(&kmsg, "init", __VA_ARGS__)
 
 /* Without these mounts nothing else can run, so a failure stops boot here,
  * where the kernel panic message on the serial console says why. */
