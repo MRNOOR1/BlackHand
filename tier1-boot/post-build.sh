@@ -5,6 +5,18 @@ set -euo pipefail
 TARGET_DIR="$1"
 
 mkdir -p "${TARGET_DIR}/boot" "${TARGET_DIR}/data"
+chmod 700 "${TARGET_DIR}/data"
+
+SHADOW_FILE="${TARGET_DIR}/etc/shadow"
+if [ ! -f "${SHADOW_FILE}" ] || ! grep -q '^root:' "${SHADOW_FILE}"; then
+    echo "post-build: missing root entry in ${SHADOW_FILE}" >&2
+    exit 1
+fi
+sed -i 's/^root:[^:]*:/root:!:/' "${SHADOW_FILE}"
+grep -q '^root:!:' "${SHADOW_FILE}" || {
+    echo "post-build: failed to lock root in ${SHADOW_FILE}" >&2
+    exit 1
+}
 
 # /etc/dropbear must be a real directory on the ext4 root. Buildroot ships it
 # as a symlink to /var/run/dropbear (tmpfs), which would give the device a new
@@ -15,6 +27,7 @@ if [ -L "${DROPBEAR_DIR}" ] || [ ! -d "${DROPBEAR_DIR}" ]; then
     rm -rf "${DROPBEAR_DIR}"
 fi
 mkdir -p "${DROPBEAR_DIR}"
+chmod 700 "${DROPBEAR_DIR}"
 rm -f "${DROPBEAR_DIR}"/dropbear_*_host_key
 
 # ── Wi-Fi credentials (CYW43455) ────────────────────────────────────────────
@@ -87,7 +100,7 @@ print(ssid.hex(), key)
         # never briefly world-readable), root-owned by the image build.
         (
             umask 077
-            printf 'country=AU\nap_scan=1\nnetwork={\n\tssid=%s\n\tpsk=%s\n\tkey_mgmt=WPA-PSK\n}\n' \
+            printf 'country=AU\nap_scan=1\nnetwork={\n\tssid=%s\n\tpsk=%s\n\tkey_mgmt=WPA-PSK\n\tproto=RSN\n\tpairwise=CCMP\n\tgroup=CCMP\n\tieee80211w=1\n}\n' \
                 "${WIFI_SSID_HEX}" "${WIFI_PSK_HEX}" > "${WPA_CONF}"
         )
         chmod 600 "${WPA_CONF}"

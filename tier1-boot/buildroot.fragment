@@ -1,9 +1,5 @@
 # Tier 1: kernel, firmware, PID 1, Wi-Fi and SSH.
 
-# Unknown-plaintext SHA-512 hash: nobody can log in with a password. Every
-# '$' is doubled because Buildroot expands this value through make; a single
-# '$' makes Buildroot treat the remainder as plaintext and hash it again.
-BR2_TARGET_GENERIC_ROOT_PASSWD="$$6$$DkVZkEcFGgnMriVI$$oAu7pYTxbXOjUI/6fHjew7ynQFYfLdAHuV4FwjTPQf2rc1DDLM7rykIUWd3nwzBBcewRtwDTXKZf.3wryQrvN."
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
 # BusyBox provides /bin/sh and the tools. PID 1 is blackhand-init
 # (init=/sbin/blackhand-init in cmdline.txt), so Buildroot installs no init.
