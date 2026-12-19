@@ -10,7 +10,10 @@ LOG_CAP=2097152   # bytes kept per log file
 
 hostname -F /etc/hostname
 mkdir -p /boot /data "$LOGDIR" "${CLOCK%/*}"
-mount -t vfat /dev/mmcblk0p1 /boot
+BOOT_MOUNTED=0
+if mount -t vfat -o nosuid,nodev,noexec,umask=077 /dev/mmcblk0p1 /boot; then
+    BOOT_MOUNTED=1
+fi
 
 # Keep the previous boot's logs as *.prev.log.
 for f in "$LOGDIR"/*.log; do
@@ -19,9 +22,13 @@ for f in "$LOGDIR"/*.log; do
 done
 # After an ext4 error the kernel makes / read-only. Log somewhere anyway: the
 # boot partition can be read from a Mac with the card pulled.
-touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/boot/logs
-mkdir -p "$LOGDIR" 2>/dev/null
-touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/tmp
+if ! touch "$LOGDIR/last-boot.log" 2>/dev/null; then
+    if [ "$BOOT_MOUNTED" -eq 1 ]; then
+        LOGDIR=/boot/logs
+        mkdir -p "$LOGDIR" 2>/dev/null
+    fi
+    touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/tmp
+fi
 exec >> "$LOGDIR/last-boot.log" 2>&1
 
 # The kernel log, including init and the service manager, from boot onwards.
@@ -30,25 +37,31 @@ cat /dev/kmsg >> "$LOGDIR/dmesg.log" &
 # Progress on the panel too, before the UI takes it over.
 say() { echo "$@"; echo "$@" > /dev/tty1; }
 say ">>> Black Hand OS starting"
+[ "$BOOT_MOUNTED" -eq 1 ] || say "boot: WARNING /boot did not mount"
 
 # No RTC: restore the last saved time if it is later than the current one,
 # then save it every 5 minutes (tmp + rename, so a power cut can't truncate it).
 if [ -f "$CLOCK" ] && read -r t < "$CLOCK" && [ "$t" -gt "$(date +%s)" ] 2>/dev/null; then
     date -s "@$t" > /dev/null && say "clock: restored"
 fi
-( while sleep 300; do date +%s > "$CLOCK.tmp" && mv -f "$CLOCK.tmp" "$CLOCK"; done ) &
+( while sleep 300; do date +%s > "$CLOCK.tmp" && mv -f "$CLOCK.tmp" "$CLOCK" && sync; done ) &
 
 # No udev, so nothing loads the Wi-Fi driver on its own.
 modprobe brcmfmac || say "wifi: WARNING brcmfmac did not load"
 
 # dropbear only accepts keys. Put your public key on the boot partition.
-if [ -f /boot/authorized_keys ]; then
+if [ "$BOOT_MOUNTED" -eq 1 ] && [ -f /boot/authorized_keys ]; then
     mkdir -p /root/.ssh
     chmod 700 /root/.ssh
-    install -m 600 /boot/authorized_keys /root/.ssh/authorized_keys
-    say "ssh: installed /boot/authorized_keys"
-else
-    say "ssh: WARNING no /boot/authorized_keys, nobody can log in"
+    if install -m 600 /boot/authorized_keys /root/.ssh/authorized_keys; then
+        rm -f /boot/authorized_keys
+        sync
+        say "ssh: installed and removed /boot/authorized_keys"
+    else
+        say "ssh: WARNING failed to install /boot/authorized_keys"
+    fi
+elif [ ! -f /root/.ssh/authorized_keys ]; then
+    say "ssh: WARNING no /boot/authorized_keys or /root/.ssh/authorized_keys, nobody can log in"
 fi
 
 for s in /etc/init.d/S[0-9][0-9]-*; do
@@ -56,13 +69,22 @@ for s in /etc/init.d/S[0-9][0-9]-*; do
 done
 
 say ">>> Black Hand OS ready ($(grep '^tier=' /etc/blackhand/build-id))"
-mkdir -p /boot/logs && cp "$LOGDIR/last-boot.log" /boot/logs/
+if [ "$BOOT_MOUNTED" -eq 1 ]; then
+    if [ "$LOGDIR" != /boot/logs ]; then
+        mkdir -p /boot/logs && cp "$LOGDIR/last-boot.log" /boot/logs/
+    fi
+    sync
+    if [ "$LOGDIR" != /boot/logs ]; then
+        mount -o remount,ro /boot || say "boot: WARNING could not remount /boot read-only"
+    fi
+fi
 
 # Trim every log to its last LOG_CAP bytes, now and every minute. `cat >`
 # rewrites the same inode: services hold their logs open with O_APPEND, and
 # replacing the file would leave them writing to a deleted one.
 cap_logs() {
-    for f in "$LOGDIR"/*.log /boot/logs/*.log; do
+    for f in "$LOGDIR"/*.log; do
+        [ -f "$f" ] || continue
         [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$LOG_CAP" ] || continue
         tail -c "$LOG_CAP" "$f" > "$f.cap" && cat "$f.cap" > "$f"
         rm -f "$f.cap"

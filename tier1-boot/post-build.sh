@@ -34,7 +34,7 @@ rm -f "${DROPBEAR_DIR}"/dropbear_*_host_key
 # /etc/wpa_supplicant.conf is generated from the build environment so the SSID
 # and passphrase are never committed. Wi-Fi is the board's ONLY network path,
 # but a missing config must NEVER abort target-finalize: every failure below
-# warns and carries on. S10-wifi skips Wi-Fi when the file is absent.
+# warns and carries on. wpa_supplicant skips Wi-Fi when the file is absent.
 #
 # The wpa_supplicant package installs a default conf with an OPEN-network
 # catch-all (key_mgmt=NONE) that would join any open AP. Always remove it, so
@@ -52,14 +52,20 @@ if [ -f "${WIFI_ENV}" ]; then
     while IFS= read -r line || [ -n "${line}" ]; do
         line="${line%$'\r'}"
         v="${line#*=}"
-        case "${v}" in \'*\'|\"*\") v="${v:1:${#v}-2}" ;; esac
+        if [ "${#v}" -ge 2 ]; then
+            inner="${v:1:${#v}-2}"
+            case "${v}" in
+                \'*\') case "${inner}" in *\'*) ;; *) v="${inner}" ;; esac ;;
+                \"*\") case "${inner}" in *\"*) ;; *) v="${inner}" ;; esac ;;
+            esac
+        fi
         case "${line}" in
             BLACKHAND_WIFI_SSID=*) : "${BLACKHAND_WIFI_SSID:=${v}}" ;;
             BLACKHAND_WIFI_PSK=*)  : "${BLACKHAND_WIFI_PSK:=${v}}" ;;
         esac
     done < "${WIFI_ENV}"
     export BLACKHAND_WIFI_SSID BLACKHAND_WIFI_PSK
-    unset line v
+    unset line v inner
 fi
 
 wifi_warn() {

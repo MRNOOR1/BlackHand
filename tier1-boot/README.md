@@ -46,9 +46,11 @@ DSI display. The modem and call audio are in tier 7, the panel in tier 2.
 1. `init=/sbin/blackhand-init` in `cmdline.txt` makes our binary PID 1.
    Buildroot installs no init of its own (`BR2_INIT_NONE`).
 2. `blackhand-init` mounts `/proc /sys /dev/pts /dev/shm /run /tmp` and runs `rcS`.
-3. `rcS` sets the hostname, mounts `/boot`, rotates the logs, starts the kernel-log
-   stream, restores the clock, loads the Wi-Fi driver, installs
-   `/boot/authorized_keys`, then runs every `/etc/init.d/SNN-*` in name order.
+3. `rcS` sets the hostname, mounts `/boot` (`nosuid,nodev,noexec,umask=077`),
+   rotates the logs, starts the kernel-log stream, restores the clock, loads the
+   Wi-Fi driver, installs and removes `/boot/authorized_keys`, runs every
+   `/etc/init.d/SNN-*` in name order, copies pre-network `last-boot.log` to
+   `/boot/logs/`, and remounts `/boot` read-only.
 4. `blackhand-init` starts `blackhand-svc-mgr`, and restarts it if it dies
    (it gives up after 6 deaths in a minute).
 5. `blackhand-svc-mgr` starts `/etc/blackhand/services.conf` in order and restarts
@@ -62,14 +64,15 @@ DSI display. The modem and call audio are in tier 7, the panel in tier 2.
    BLACKHAND_WIFI_SSID=MyNetwork
    BLACKHAND_WIFI_PSK=my passphrase
    ```
-2. After flashing, copy your **public** key to the FAT partition as `authorized_keys`.
-3. Find the IP in your router or in `logs/last-boot.log` on the FAT partition, then
+2. After flashing, copy your **public** key to the FAT partition as `authorized_keys`
+   (it is installed to `/root/.ssh/authorized_keys` and removed from `/boot` on boot).
+3. Find the IP in your router's DHCP table (or `udhcpc.log` on the device), then
    `ssh root@<ip>`. After a fresh flash, clear the old key with `ssh-keygen -R <ip>`.
 
 ## Logs
 | Where | What |
 |---|---|
-| `/var/log/blackhand/last-boot.log` | `rcS` output; a copy goes to `/boot/logs/` |
+| `/var/log/blackhand/last-boot.log` | `rcS` output; a pre-network snapshot goes to `/boot/logs/` before `/boot` is remounted `ro` |
 | `/var/log/blackhand/dmesg.log` | kernel log, including init and the service manager |
 | `/var/log/blackhand/<service>.log` | each service's output |
 
@@ -116,7 +119,9 @@ service manager back in ~40 s, the reboot kept the host key.
 - No liveness watchdog: a hung service (as opposed to one that exits) is not restarted.
 - If the service manager dies, init kills its services before restarting them, so
   Wi-Fi reconnects and SSH is back after about 30 s (measured on the device).
-- `/boot` (FAT, no journal) is mounted read-write for the boot log copy.
+- `/boot` (FAT, no journal) is mounted `nosuid,nodev,noexec,umask=077` during
+  early boot and remounted read-only (`ro`) after copying `logs/last-boot.log`
+  and consuming `/boot/authorized_keys`.
 - Carrier errata (no software fix): PD charging asks for 9 V, which the charger
   can't supply. The request is set by R52 (20 kΩ) on the CH221K's CFG pin.
 - POWER OFF halts the CM4, but the SW6 latch keeps the board powered, and the
