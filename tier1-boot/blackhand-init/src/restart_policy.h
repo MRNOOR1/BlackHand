@@ -12,7 +12,7 @@ static inline int backoff_delay(int count) {
     return 1 << (count - 1);
 }
 static inline int restart_guard_exhausted(RestartGuard *guard, time_t now) {
-    if (now - guard->window_start > SVCMGR_WINDOW_SEC) {
+    if (guard->deaths == 0 || now - guard->window_start > SVCMGR_WINDOW_SEC) {
         guard->window_start = now; guard->deaths = 0;
     }
     if (guard->deaths <= SVCMGR_MAX_DEATHS) guard->deaths++;
