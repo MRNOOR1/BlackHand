@@ -9,7 +9,7 @@ check "PID 1 is blackhand-init"          [ "$(cat /proc/1/comm)" = blackhand-ini
 check "service manager running"          pidof blackhand-svc-mgr
 check "root filesystem is read-write"    sh -c 'grep " / " /proc/mounts | grep -q " rw"'
 check "/boot mounted (vfat)"             sh -c 'grep -q " /boot vfat " /proc/mounts'
-check "/var/log is on the SD card"       sh -c '! grep -q " /var " /proc/mounts && [ ! -L /var/log ]'
+check "/var/log is on the SD card"       sh -c '! grep -q " /var " /proc/mounts && ! grep -q " /var/log " /proc/mounts && [ ! -L /var/log ]'
 check "boot log reached ready"           grep -q "Black Hand OS ready" $log/last-boot.log
 check "kernel log is being written"      grep -q "init: rcS done" $log/dmesg.log
 check "build stamp present"              grep -q "^tier=" /etc/blackhand/build-id

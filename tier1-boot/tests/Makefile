@@ -15,7 +15,7 @@ check: build/restart-policy.bin build/test-init-supervisor.bin $(SVC)/svc-mgr
 
 build/restart-policy.bin: $(INIT)/selftest.c $(INIT)/restart_policy.h
 	mkdir -p build
-	$(CC) $(CFLAGS) -Wno-unused-function $< -o $@
+	$(CC) $(CFLAGS) $< -o $@
 
 build/test-init-supervisor.bin: test_init_supervisor.c $(INIT)/init_supervisor.h $(INIT)/restart_policy.h
 	mkdir -p build
