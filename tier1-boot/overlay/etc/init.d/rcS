@@ -27,7 +27,12 @@ if ! touch "$LOGDIR/last-boot.log" 2>/dev/null; then
         LOGDIR=/boot/logs
         mkdir -p "$LOGDIR" 2>/dev/null
     fi
-    touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/tmp
+    if ! touch "$LOGDIR/last-boot.log" 2>/dev/null; then
+        LOGDIR=/run/blackhand-logs
+        mkdir -p "$LOGDIR" 2>/dev/null
+        chmod 700 "$LOGDIR" 2>/dev/null
+        touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=$(mktemp -d /tmp/blackhand-logs.XXXXXX)
+    fi
 fi
 exec >> "$LOGDIR/last-boot.log" 2>&1
 

@@ -5,10 +5,10 @@ CFLAGS ?= -O2 -Wall -Wextra
 all: blackhand-init blackhand-svc-mgr
 
 blackhand-init: init.c restart_policy.h init_supervisor.h
-	$(CC) $(CFLAGS) -o $@ $<
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $<
 
 blackhand-svc-mgr: service_manager.c restart_policy.h
-	$(CC) $(CFLAGS) -o $@ $<
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $<
 
 clean:
 	rm -f blackhand-init blackhand-svc-mgr

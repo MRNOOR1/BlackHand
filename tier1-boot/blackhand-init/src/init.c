@@ -70,9 +70,9 @@ static void mount_virtual(void)
 	if (access("/dev/null", F_OK) != 0)
 		must_mount("devtmpfs", "/dev", "devtmpfs", MS_NOSUID, "mode=755");
 	must_mount("devpts", "/dev/pts", "devpts", MS_NOSUID | MS_NOEXEC, "gid=5,mode=620");
-	must_mount("tmpfs", "/dev/shm", "tmpfs", MS_NOSUID | MS_NODEV, NULL);
-	must_mount("tmpfs", "/run", "tmpfs", MS_NOSUID | MS_NODEV, "mode=755");
-	must_mount("tmpfs", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777");
+	must_mount("tmpfs", "/dev/shm", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=1777,size=16m");
+	must_mount("tmpfs", "/run", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=755,size=8m");
+	must_mount("tmpfs", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=1777,size=16m");
 }
 
 static pid_t spawn(char *const argv[])
@@ -135,10 +135,18 @@ static void wait_for_exit(pid_t *svcmgr, int seconds)
 static void save_clock(void)
 {
 	FILE *f = fopen(CLOCK_FILE ".tmp", "w");
+	int ok = 0;
 
-	if (!f || fprintf(f, "%ld\n", (long)time(NULL)) < 0 || fclose(f) != 0 ||
-	    rename(CLOCK_FILE ".tmp", CLOCK_FILE) < 0)
+	if (f) {
+		int pf = fprintf(f, "%ld\n", (long)time(NULL));
+		int cf = fclose(f);
+		if (pf >= 0 && cf == 0 && rename(CLOCK_FILE ".tmp", CLOCK_FILE) == 0)
+			ok = 1;
+	}
+	if (!ok) {
+		unlink(CLOCK_FILE ".tmp");
 		klog("could not save the clock\n");
+	}
 }
 
 static void shut_down(int sig, pid_t svcmgr)
@@ -163,10 +171,13 @@ static void shut_down(int sig, pid_t svcmgr)
 
 	klog(how == RB_AUTOBOOT ? "rebooting\n" : "powering off\n");
 	/* reboot() from PID 1 itself can panic on halt; BusyBox forks too. */
-	if (fork() == 0) {
+	pid_t rpid = fork();
+	if (rpid == 0) {
 		reboot(how);
 		_exit(0);
 	}
+	if (rpid < 0)
+		reboot(how);
 	for (;;)
 		pause();
 }
