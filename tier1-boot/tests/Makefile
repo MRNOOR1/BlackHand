@@ -11,6 +11,7 @@ check: build/restart-policy.bin build/test-init-supervisor.bin $(SVC)/svc-mgr
 	build/test-init-supervisor.bin
 	sh svc-mgr.sh $(SVC)
 	sh rcs-logs.sh
+	sh boot-scripts.sh
 
 build/restart-policy.bin: $(INIT)/selftest.c $(INIT)/restart_policy.h
 	mkdir -p build
