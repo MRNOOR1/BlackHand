@@ -4,7 +4,7 @@
 # tests/Makefile with their data and sockets under $1.
 B="$1"
 T="tmux -L bh-phone-test"
-rm -rf "$B/data" "$B"/bh-*.sock "$B/ring" "$B/hangup" "$B/sms" "$B/sent" "$B/sms_bad" \
+rm -rf "$B/data" "$B"/bh-*.sock "$B/ring" "$B/hangup" "$B/sms" "$B/sent" "$B/sms_bad" "$B/sms_bank" \
        "$B/looks" "$B/rings" "$B/deleted" "$B/slow" "$B/sms_fail"
 $T kill-server 2>/dev/null
 
@@ -135,6 +135,16 @@ key s d
 check "D on a conversation asks first"         'see "DELETE CONVERSATION?"'
 key a
 check "  A deletes it"                         'gone "Mum" && ! ipc history.sms_threads | grep -q 6140'
+
+echo "Your code is 1234" > "$B/sms_bank"
+key q
+check "an SMS from a name"                     'see "MESSAGES *1 NEW"'
+key 2 s a
+check "  is a conversation, with no reply"     'see "My Bank" && see "Your code is 1234" && gone "Reply"'
+key a e
+check "  A and E stay there"                   'see "Your code is 1234" && gone "A SEND"'
+key d a
+check "  D deletes it"                         'see "> NEW MESSAGE" && gone "My Bank"'
 
 echo "CONTACTS"
 key q 3

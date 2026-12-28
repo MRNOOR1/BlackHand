@@ -5,6 +5,7 @@
  *   /data/content/contacts/contacts.json     [{name, number}]
  *   /data/content/numbers/<E.164>/sms.json   that number's SMS, oldest first
  *   /data/content/numbers/<E.164>/calls.json that number's calls, oldest first
+ *   /data/content/numbers/@<hex>/sms.json    SMS from a name ("Vodafone"), in hex
  *   /data/content/draft.json                 the one unsent SMS {number, body}
  *   /data/content/notes.json                 [{id, ts, text}], last edited first
  *   /data/settings/<group>.json              appearance, sound, security, connectivity, phone
@@ -90,6 +91,7 @@
 #define CONTACTS_MAX        256
 #define CONTACT_NAME_MAX    128
 #define SMS_BODY_MAX        4096
+#define SENDER_MAX          47
 #define CALL_OUTCOME_MAX    32
 #define DRAFT_BODY_MAX      1024
 #define SETTINGS_KEY_MAX    64
@@ -439,6 +441,20 @@ static int e164_checked(const char *raw, char *out, size_t out_sz,
 	return normalize_number(raw, cc, out, out_sz);
 }
 
+/* An SMS can come from a name ("Vodafone"). Its folder is '@' and the name in
+ * hex, so whatever the name is, it can't be a path or a number. */
+static int name_key(const char *name, char *out, size_t size)
+{
+	size_t n = name ? strlen(name) : 0;
+
+	if (n == 0 || n > SENDER_MAX || 2 * n + 2 > size)
+		return -1;
+	out[0] = '@';
+	for (size_t i = 0; i < n; i++)
+		snprintf(out + 1 + 2 * i, 3, "%02x", (unsigned char)name[i]);
+	return 0;
+}
+
 static int count_number_dirs(void)
 {
 	DIR *d = opendir(NUMBERS_DIR);
@@ -460,7 +476,7 @@ static int number_file_for_key(const char *key, const char *name, char *out, siz
 {
 	int n1, n2;
 
-	if (!valid_number_str(key))
+	if (key[0] != '@' && !valid_number_str(key))   /* '@': from name_key */
 		return -1;
 	n1 = snprintf(out, size, NUMBERS_DIR "/%s", key);
 	if (n1 < 0 || (size_t)n1 >= size)
@@ -486,12 +502,13 @@ static int number_file_for_key(const char *key, const char *name, char *out, siz
 	return 0;
 }
 
-/* Path of a number's file for writes (normalised to E.164). */
+/* Path of a number's file for writes (normalised to E.164), or a name's. */
 static int number_file(const char *number, const char *name, char *out, size_t size, int create, int *bad)
 {
-	char normal[32];
+	char normal[2 * SENDER_MAX + 2];
 
-	if (e164_checked(number, normal, sizeof(normal), NULL, bad) != 0)
+	if (e164_checked(number, normal, sizeof(normal), NULL, bad) != 0 &&
+	    (*bad || strcmp(name, "sms.json") || name_key(number, normal, sizeof(normal)) != 0))
 		return -1;
 	return number_file_for_key(normal, name, out, size, create);
 }
@@ -502,11 +519,12 @@ static int number_file(const char *number, const char *name, char *out, size_t s
 static int resolve_existing_number_file(const char *number, const char *name,
 					char *out, size_t size, int *bad)
 {
-	char normal[32], nat[32], nat_path[512];
+	char normal[2 * SENDER_MAX + 2], nat[32], nat_path[512];
 	const CountryCode *cc = NULL;
 	struct stat st;
 
-	if (e164_checked(number, normal, sizeof(normal), &cc, bad) != 0)
+	if (e164_checked(number, normal, sizeof(normal), &cc, bad) != 0 &&
+	    (*bad || strcmp(name, "sms.json") || name_key(number, normal, sizeof(normal)) != 0))
 		return -1;
 	if (number_file_for_key(normal, name, out, size, 0) != 0)
 		return -1;
@@ -987,16 +1005,20 @@ static void each_number(const char *file, void (*fn)(const char *number, cJSON *
 	struct dirent *e;
 
 	while (d && (e = readdir(d))) {
-		char path[512];
+		char path[512], name[SENDER_MAX + 1] = "";
 		int bad, n;
+		unsigned v;
 
 		if (e->d_name[0] == '.')
 			continue;
+		if (e->d_name[0] == '@')
+			for (n = 0; n < SENDER_MAX && sscanf(e->d_name + 1 + 2 * n, "%2x", &v) == 1; n++)
+				name[n] = (char)v;
 		n = snprintf(path, sizeof(path), NUMBERS_DIR "/%s/%s", e->d_name, file);
 		if (n < 0 || (size_t)n >= sizeof(path))
 			continue;
 		cJSON *arr = load_json(path, 1, &bad);
-		fn(e->d_name, arr, out);
+		fn(name[0] ? name : e->d_name, arr, out);
 		cJSON_Delete(arr);
 	}
 	if (d)

@@ -2,7 +2,8 @@
 blackhand-modem sends for calls and SMS. Usage: fake_modem.py <dir>. The port
 is <dir>/modem-tty. Touching <dir>/ring makes a call come in from
 +61400000000; touching <dir>/hangup ends the call from the far end; writing
-text to <dir>/sms makes it arrive as an SMS from that number; touching
+text to <dir>/sms makes it arrive as an SMS from that number, and to
+<dir>/sms_bank as one from "My Bank"; touching
 <dir>/sms_bad makes one arrive that can't be read. Each SMS sent is appended
 to <dir>/sent as its PDU, each ring and volume to <dir>/rings, each look at the SMS memory to <dir>/looks, each
 deleted index to <dir>/deleted. While <dir>/slow exists every answer takes
@@ -21,8 +22,8 @@ memory = {}   # SMS memory: index -> PDU hex
 cmgs = None   # the length AT+CMGS gave, while its PDU is being typed
 
 
-def deliver_pdu(text):
-    """An SMS-DELIVER from +61400000000, GSM 7-bit (plain ASCII letters only)."""
+def pack7(text):
+    """GSM 7-bit, plain ASCII letters only."""
     bits = nbits = 0
     out = b""
     for c in text.encode():
@@ -34,7 +35,11 @@ def deliver_pdu(text):
             nbits -= 8
     if nbits:
         out += bytes([bits])
-    return "00040B911604000000F00000622102900351%02X%02X%s" % (0x40, len(text), out.hex().upper())
+    return out.hex().upper()
+
+
+def deliver_pdu(text, sender="0B911604000000F0"):   # +61400000000
+    return "0004%s0000622102900351%02X%02X%s" % (sender, 0x40, len(text), pack7(text))
 
 
 def send(*lines):
@@ -126,6 +131,13 @@ while True:
         call = None
         send("NO CARRIER")
     path = os.path.join(d, "sms")
+    bank = os.path.join(d, "sms_bank")
+    if os.path.exists(bank):
+        i = max(memory, default=0) + 1
+        with open(bank) as f:
+            memory[i] = deliver_pdu(f.read().strip(), "0DD0" + pack7("My Bank"))
+        os.unlink(bank)
+        send('+CMTI: "ME",%d' % i)
     bad = trigger("sms_bad")
     if bad or os.path.exists(path):
         i = max(memory, default=0) + 1

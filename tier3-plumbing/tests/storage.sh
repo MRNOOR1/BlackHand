@@ -51,6 +51,8 @@ rm -f "$SOCK"
 
 start   # everything must survive a restart
 check "contacts after restart"       'ipc contacts.list | grep -q "\"Anne\",\"number\":\"+61400000003\"" && ipc contacts.list | grep -q Bob'
+check "an SMS from a name is kept under it" 'ipc history.add_sms "{\"number\":\"../My Bank\",\"direction\":\"in\",\"body\":\"code 1\",\"ts\":102}" && ipc history.sms_threads | grep -q "\"number\":\"../My Bank\".*code 1" && ipc history.sms_list "{\"number\":\"../My Bank\"}" | grep -q "code 1" && [ -f "$DATA/content/numbers/@2e2e2f4d792042616e6b/sms.json" ]'
+check "  read, deleted; a call or a contact still needs a number" 'ipc history.mark_read "{\"number\":\"../My Bank\"}" && ipc history.messages_delete_thread "{\"number\":\"../My Bank\"}" && ! ipc history.sms_threads | grep -q Bank && ! ipc history.add_call "{\"number\":\"My Bank\",\"direction\":\"in\",\"outcome\":\"missed\"}" && ! ipc contacts.save "{\"name\":\"x\",\"number\":\"My Bank\"}"'
 check "unread thread after restart"  'ipc history.sms_threads | grep -q "\"last_body\":\"yo\".*\"unread\":1"'
 check "mark read"                    'ipc history.mark_read "{\"number\":\"+61400000002\"}" && ipc history.sms_threads | grep -q "\"unread\":0"'
 check "recent calls"                 'ipc history.calls_recent | grep -q "\"outcome\":\"missed\".*\"number\":\"+61400000009\""'

@@ -72,6 +72,8 @@ as the modem:
   as sent; one the modem refuses shows NOT SENT and its text is the draft
   again; a new message to a typed number, left half-typed, is kept as the
   draft; a conversation deleted.
+- An SMS from a name ("My Bank") is a conversation under that name, with no
+  reply.
 - CONTACTS: added (in order), opened, renamed, deleted; MESSAGE and CALL from
   one.
 - Settings > Sound: a low ringer rings at the lowest volume and a call has its
@@ -97,4 +99,3 @@ Needs a SIM and Tier 7's checks passing.
 ## Not done yet
 - A second (waiting) call, and a list of all calls beyond the last 30.
 - Searching contacts; importing them.
-- Messages from named senders ("Vodafone"): Tier 7 leaves them in the modem.

@@ -123,7 +123,4 @@ With `bh-ipc` (watch `bh-ipc modem status` on the board while doing each):
 ## Not done yet
 - The ring is the modem's own tone or speech, if it has either: which one the
   SIM7600G-H has is untried. A ringtone file would need the earphones.
-- Alphanumeric senders ("Vodafone", bank codes): storage only takes numbers, so
-  such a message stays in the modem and counts in `sms_unsaved`. Storage needs
-  to accept them.
 - A second (waiting) call, conference calls, USSD (`*100#`), MMS, mobile data.

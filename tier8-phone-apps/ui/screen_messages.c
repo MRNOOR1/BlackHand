@@ -2,7 +2,8 @@
  *   List: NEW MESSAGE, then a conversation per number, newest first. W/S
  *   pick, A opens, D deletes a conversation (asks first), Q home.
  *   Conversation: theirs on the left, yours indented. W/S scroll, A or E
- *   reply, D deletes it, Q back. Opening it marks it read.
+ *   reply (not to a name, like "Vodafone"), D deletes it, Q back. Opening it
+ *   marks it read.
  *   New message: digits type a number, or W/S pick a contact; A next.
  *   Typing: digits multitap, * punctuation, D deletes, E or # case, A sends,
  *   Q back. What's typed and not sent is kept as the draft.
@@ -24,6 +25,7 @@
 static screen_id s_self;
 
 #define THREADS_MAX  50
+#define SENDER_MAX   47          /* a number, or a name ("Vodafone"), in bytes */
 #define MSGS_MAX     30          /* the newest, in a conversation */
 #define BODY_MAX     1024        /* shown of each; storage keeps all */
 #define TEXT_MAX     459         /* three SMS parts */
@@ -33,10 +35,10 @@ static screen_id s_self;
 enum { LIST, THREAD, TO, COMPOSE };
 static int s_view = LIST;
 
-static struct { char number[24], body[64]; double ts; int unread; } s_threads[THREADS_MAX];
+static struct { char number[SENDER_MAX + 1], body[64]; double ts; int unread; } s_threads[THREADS_MAX];
 static int s_threads_n, s_loaded, s_reachable, s_selected, s_top;
 
-static char s_number[24];                 /* the conversation open */
+static char s_number[SENDER_MAX + 1];     /* the conversation open */
 static struct { char body[BODY_MAX + 1]; int mine; } s_msgs[MSGS_MAX];
 static int s_msgs_n, s_scroll;
 static int64_t s_thread_ms;
@@ -118,8 +120,11 @@ static const char *screen_messages_badge(void) {
     return s_badge[0] ? s_badge : NULL;
 }
 
+/* A name: nothing to reply to, and never a contact's number. */
+static int is_name(const char *from) { return from[strspn(from, "+0123456789")] != '\0'; }
+
 static void who(char *out, size_t size, const char *number, int width) {
-    const char *name = phone_name_of(number);
+    const char *name = is_name(number) ? NULL : phone_name_of(number);
     bh_utf8_fit(out, size, name ? name : number, width);
 }
 
@@ -153,7 +158,7 @@ screen_id messages_open(const char *number) {
     load_thread();
     s_scroll = 0;
     s_view = THREAD;
-    return s_msgs_n ? s_self : open_compose();
+    return s_msgs_n || is_name(number) ? s_self : open_compose();
 }
 
 /* ── wrapping ── */
@@ -251,7 +256,7 @@ static void draw_thread(struct ncplane *phone, int bottom, int width) {
                  lines[l].mine ? theme_text_muted() : theme_text_primary());
     if (sending) ghost_text(phone, bottom - 1, CONTENT_COL, theme_text_muted(), "SENDING...");
     else if (bh_now_ms() < s_note_until) ghost_text(phone, bottom - 1, CONTENT_COL, theme_destruct_text(), s_note);
-    ghost_softkeys(phone, "[Back]", "[Reply]");
+    ghost_softkeys(phone, "[Back]", is_name(s_number) ? "" : "[Reply]");
     if (s_asking_delete) ghost_confirm_popup(phone, "DELETE CONVERSATION?", 1);
 }
 
@@ -410,7 +415,7 @@ static screen_id screen_messages_input(uint32_t key) {
         case NCKEY_UP: s_scroll++; break;
         case NCKEY_DOWN: if (s_scroll > 0) s_scroll--; break;
         case KEY_ACTION_PRIMARY: case KEY_SOFT_RIGHT_ACTION: case NCKEY_ENTER: case '\n':
-            return open_compose();
+            return is_name(s_number) ? s_self : open_compose();
         case KEY_ACTION_SECONDARY: s_asking_delete = 1; break;
         }
         return s_self;

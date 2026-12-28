@@ -21,6 +21,7 @@ modem writes call and SMS history).
 /data/content/contacts/contacts.json      [{name, number}]
 /data/content/numbers/<E.164>/sms.json    that number's SMS
 /data/content/numbers/<E.164>/calls.json  that number's calls
+/data/content/numbers/@<hex>/sms.json     SMS from a name ("Vodafone"), the name in hex
 /data/content/draft.json                  the one unsent SMS
 /data/content/notes.json                  [{id, ts, text}], last edited first
 /data/settings/<group>.json               appearance, sound, security, connectivity, phone
