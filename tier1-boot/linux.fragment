@@ -22,6 +22,9 @@ CONFIG_KEYBOARD_GPIO=y
 # CONFIG_MD is not set
 # CONFIG_NETFILTER is not set
 # CONFIG_IP_SCTP is not set
+# GFS2 selects DLM, and DLM selects IP_SCTP back on.
+# CONFIG_GFS2_FS is not set
+# CONFIG_DLM is not set
 # CONFIG_VSOCKETS is not set
 # CONFIG_BTRFS_FS is not set
 # CONFIG_XFS_FS is not set
