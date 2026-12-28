@@ -4,7 +4,6 @@
  */
 #include "country_codes.h"
 #include <string.h>
-#include <ctype.h>
 
 /* name, iso, dial code, trunk prefix ("" = none).
  * Trunk prefix is what the user dials domestically before the subscriber
@@ -73,32 +72,32 @@ const CountryCode *country_by_iso(const char *iso)
     return NULL;
 }
 
-/* Copy only '+' (first char) and digits into dst. Returns digit count. */
-static size_t strip_separators(const char *src, char *dst, size_t dst_sz)
+/* Copy only '+' (first char) and ASCII digits into dst.
+ * Allow only leading '+', ASCII digits '0'..'9', and documented separators
+ * (' ', '-', '(', ')', '.'). Returns digit count, or -1 on invalid char or
+ * overflow (>= dst_sz). */
+static int strip_separators(const char *src, char *dst, size_t dst_sz)
 {
-    size_t w = 0, digits = 0;
-    for (size_t r = 0; src[r] && w + 1 < dst_sz; r++) {
+    size_t w = 0;
+    int digits = 0;
+    if (!src || !dst || dst_sz == 0) return -1;
+    for (size_t r = 0; src[r]; r++) {
         char c = src[r];
         if (c == '+' && w == 0) {
+            if (w + 1 >= dst_sz) return -1;
             dst[w++] = c;
-        } else if (isdigit((unsigned char)c)) {
+        } else if (c >= '0' && c <= '9') {
+            if (w + 1 >= dst_sz) return -1;
             dst[w++] = c;
             digits++;
+        } else if (c == ' ' || c == '-' || c == '(' || c == ')' || c == '.') {
+            continue;
+        } else {
+            return -1;
         }
-        /* spaces, dashes, parens, dots: skipped */
     }
     dst[w] = '\0';
     return digits;
-}
-
-int phone_is_e164(const char *s)
-{
-    if (!s || s[0] != '+') return 0;
-    size_t n = strlen(s + 1);
-    if (n < 7 || n > 15) return 0;
-    for (size_t i = 1; s[i]; i++)
-        if (!isdigit((unsigned char)s[i])) return 0;
-    return 1;
 }
 
 int phone_normalize(const char *raw, const CountryCode *cc,
@@ -107,17 +106,18 @@ int phone_normalize(const char *raw, const CountryCode *cc,
     if (!raw || !out || out_sz < 4) return -1;
 
     char clean[64];
-    if (strip_separators(raw, clean, sizeof(clean)) == 0) return -1;
+    int digits = strip_separators(raw, clean, sizeof(clean));
+    if (digits <= 0) return -1;
 
     /* Already international? */
     if (clean[0] == '+') {
-        if (strlen(clean) >= out_sz) return -1;
+        if (clean[1] == '\0' || strlen(clean) >= out_sz) return -1;
         strcpy(out, clean);
         return 0;
     }
     if (clean[0] == '0' && clean[1] == '0') {
-        /* "00" international prefix → "+" */
-        if (strlen(clean) - 1 >= out_sz) return -1;
+        /* "00" international prefix → "+" (require >= 1 subscriber digit) */
+        if (clean[2] == '\0' || strlen(clean) - 1 >= out_sz) return -1;
         out[0] = '+';
         strcpy(out + 1, clean + 2);
         return 0;
@@ -134,6 +134,7 @@ int phone_normalize(const char *raw, const CountryCode *cc,
     size_t tlen = strlen(cc->trunk);
     if (tlen && strncmp(num, cc->trunk, tlen) == 0)
         num += tlen;                      /* strip trunk prefix */
+    if (*num == '\0') return -1;          /* require >= 1 subscriber digit */
 
     if (strlen(cc->code) + strlen(num) >= out_sz) return -1;
     strcpy(out, cc->code);

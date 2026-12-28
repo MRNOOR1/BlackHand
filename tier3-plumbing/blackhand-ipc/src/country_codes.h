@@ -42,7 +42,4 @@ const CountryCode *country_by_iso(const char *iso);
 int phone_normalize(const char *raw, const CountryCode *cc,
                     char *out, size_t out_sz);
 
-/* 1 if s looks like an E.164 number: '+' followed by 7-15 digits. */
-int phone_is_e164(const char *s);
-
 #endif

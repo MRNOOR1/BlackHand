@@ -22,4 +22,8 @@ define BLACKHAND_IPC_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/bh-ipc $(TARGET_DIR)/usr/bin/bh-ipc
 endef
 
+define BLACKHAND_IPC_USERS
+	- - bh-ipc - * - - - BlackHand IPC
+endef
+
 $(eval $(generic-package))
