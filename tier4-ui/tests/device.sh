@@ -14,6 +14,8 @@ check "the screen is drawn"              sh -c "$T capture-pane -p -t bh | grep 
 check "the PIN is a verifier in storage" sh -c 'bh-ipc storage settings.get "{\"group\":\"security\"}" | grep -q "\"pin\":\"bhpin2:"'
 check "the UI writes nothing past storage" sh -c '[ -z "$(ls /data | grep -v -E "^(content|settings|media|lost\+found)$")" ]'
 
+check "the battery gauge gives a cell's voltage" sh -c 'mv=$(cat /sys/bus/i2c/devices/1-0040/hwmon/hwmon*/in1_input); [ "$mv" -ge 2500 ] && [ "$mv" -le 4500 ]'
+
 # The session's loop restarts the UI if it exits.
 old=$(pidof blackhand-ui); kill "$old"
 n=0; while [ $n -lt 5 ]; do sleep 1; new=$(pidof blackhand-ui); [ -n "$new" ] && [ "$new" != "$old" ] && break; n=$((n+1)); done

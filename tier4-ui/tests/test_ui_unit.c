@@ -11,6 +11,7 @@
 #include "ui.h"
 #include "draw_utils.h"
 #include "ipc.h"
+#include "platform/hardware.h"
 #include "services/multitap_service.h"
 #include "services/pin_service.h"
 #include "services/settings_service.h"
@@ -141,6 +142,14 @@ static void test_utf8_sanitize_fit(void)
     assert(strcmp(out, "a\xF0\x9F\x98\x80") == 0);
 
     puts("  ok   bh_sanitize & bh_utf8_fit: Cc/Cf strip, wcwidth, UTF-8 boundaries");
+}
+
+static void test_battery_percent(void)
+{
+    assert(battery_percent(0) == 0 && battery_percent(3300) == 0);
+    assert(battery_percent(3820) == 50 && battery_percent(4200) == 100);
+    for (int mv = 3200; mv < 4300; mv++) assert(battery_percent(mv) <= battery_percent(mv + 1));
+    puts("  ok   battery_percent: 0 to 100, never up as the voltage falls");
 }
 
 static void dummy_draw(struct ncplane *p) { (void)p; }
@@ -296,6 +305,7 @@ int main(void)
     test_multitap();
     test_key_filter();
     test_utf8_sanitize_fit();
+    test_battery_percent();
     test_screen_registry();
     test_screen_takes_over();
     test_settings_reset_partial_failure();

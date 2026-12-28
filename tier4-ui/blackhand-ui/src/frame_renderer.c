@@ -52,7 +52,8 @@ void draw_frame(struct ncplane *phone) {
     draw_border(phone, (int)rows, (int)cols);
 
     /* ── Status strip on STATUS_ROW (row 1), never on the top
-     *    corner-bleed row, and the divider under it. ───────────────────── */
-    bh_status_strip(phone);
+     *    corner-bleed row, and the divider under it (which the strip's
+     *    battery warning covers). ─────────────────────────────────────── */
     bh_divider(phone, 2);
+    bh_status_strip(phone);
 }

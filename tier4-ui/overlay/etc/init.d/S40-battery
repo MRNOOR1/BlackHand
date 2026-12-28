@@ -1,0 +1,5 @@
+# Tier 4: the battery gauge. No udev and no overlay for an INA219, so load the
+# drivers and name the chip by hand.
+modprobe i2c-bcm2835 && modprobe ina2xx
+echo ina219 0x40 > /sys/bus/i2c/devices/i2c-1/new_device
+[ -d /sys/bus/i2c/devices/1-0040/hwmon ] || say "battery: WARNING no gauge at 0x40 on I2C1"

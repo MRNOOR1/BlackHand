@@ -28,6 +28,7 @@ static void clock_hm(char *buf, size_t n) {
 
 /* 3-cell battery bracket "[##.]" using full/low thirds (display width 5). */
 static void battery_bracket(char *buf, size_t n, int pct) {
+    if (pct < 0) { snprintf(buf, n, "[ ? ]"); return; }
     int thirds = (pct + 16) / 33;        /* 0..3 */
     if (thirds > 3) thirds = 3;
     if (thirds < 0) thirds = 0;
@@ -67,7 +68,13 @@ void bh_status_strip(struct ncplane *n) {
     put2(n, row, 2, t->mid, t->bg, signal_ramp(c.signal_bars, c.connected));
     put2(n, row, center, t->bright, t->bg, clk);
     char bat[16]; battery_bracket(bat, sizeof(bat), b.percent);
-    put2(n, row, cols - 2 - 5, t->mid, t->bg, bat);
+    put2(n, row, cols - 2 - 5, b.percent >= 0 && b.percent <= BATTERY_LOW ? theme_destruct_text() : t->mid,
+         t->bg, bat);
+    if (b.warn) {
+        char low[24];
+        snprintf(low, sizeof(low), "BATTERY LOW %d%%", b.percent);
+        ghost_text(n, row + 1, CONTENT_COL, theme_destruct_text(), low);
+    }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════

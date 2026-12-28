@@ -18,6 +18,7 @@ Tier 8 (`tier8-phone-apps/ui/`).
 | Item | Role |
 |---|---|
 | `notcurses/` | notcurses 3.0.11 (`notcurses.hash` verified): no multimedia, no C++, no GPM |
+| `config.txt`, `linux.fragment`, `overlay/etc/init.d/S40-battery` | the battery gauge: an INA219 at 0x40 on I2C1, named by hand because there is no udev. `hardware.c` reads the cell's millivolts every 10 s |
 | `overlay/etc/blackhand/session-cmd` | tier 2 `bh-session` drop-in (`exec /usr/bin/blackhand-ui`) |
 | `blackhand-ui/src/` | the UI (CMake, `-Wall -Wextra`), 30×17 grid |
 | `main.c`, `ui.c`, `ui.h` | event loop, key filter (`bh_should_dispatch_key`), and `bh_screen_t` screen registration table |
@@ -71,6 +72,7 @@ the PIN.
   - `bh_should_dispatch_key()` `NCTYPE_PRESS`/`NCTYPE_RELEASE` 2-key rollover & `NCTYPE_REPEAT`
   - `bh_sanitize()` & `bh_utf8_fit()` (`Cc`/`Cf` stripping, `wcwidth()` wide chars, `max <= 0`)
   - `bh_register_screen()` deterministic ordering & mount filtering
+  - `battery_percent()` runs from 0 to 100 and never rises as the voltage falls
 - `test_pin.c`, against the real storage daemon:
   - storage down: nothing unlocks, nothing written
   - storage up with no PIN: `0000` is written
@@ -82,6 +84,7 @@ the PIN.
   - an unreadable PIN value unlocks nothing and is never overwritten
 - `ui.sh`: the real UI, built from the sources `CMakeLists.txt` lists, in a
   30×17 tmux window on the real storage daemon:
+  - no battery gauge: `[ ? ]`; a low cell: `BATTERY LOW 8%`
   - storage down: the phone stays locked
   - storage up, first boot: unlocked home, `[▓▓░]` right-aligned on row 1
   - dark mode on, saved in `appearance.json`, kept after a UI restart
@@ -102,6 +105,7 @@ Runs tiers 1–3 first, then:
 | the screen is drawn | the pane shows `BLACKHAND` |
 | the PIN is a verifier in storage | `security.pin` starts `bhpin2:` |
 | the UI writes nothing past storage | `/data` has only `content` and `settings` |
+| the battery gauge gives a cell's voltage | `in1_input` is 2500 to 4500 mV |
 | a killed UI is restarted | a new PID within 5 s |
 
 ### By hand (on the panel)
@@ -112,6 +116,7 @@ Runs tiers 1–3 first, then:
 | Lock and PIN | Settings > Security > HAND WHITE, then Q, E, `0000` | locks; a wrong PIN says WRONG PIN; `0000` unlocks |
 | Auto-lock | leave it alone for 60 s | the lock screen |
 | Settings kept | turn dark mode on, `ssh root@<ip> reboot` | still dark after the reboot |
+| Battery | a full cell, then the phone off the charger for an hour | about 100 %, then less; under 15 % the bracket turns red and BATTERY LOW shows for 10 s |
 | Volume buttons | `ssh -t root@<ip> 'hexdump -C /dev/input/event0'`, press VOL+; then `event1` and VOL− (`-t`: through a pipe hexdump holds its output) | lines appear on each press and release (Ctrl-C to stop) |
 
 Passed on the device 2026-11-29 at `e5ac60b`: 13/13, 6/6, 6/6 and 6/6, and by
@@ -119,9 +124,9 @@ hand: auto-lock, lock and unlock, a quick PIN (95 ms measured), dark mode. The
 keys were driven over SSH (`bh-session`); the board's own keypad is still to try.
 
 ## Known issues
-- The status strip's signal and battery are fixed placeholders (3 bars, 75 %).
-  The carrier has an INA219 battery monitor on I2C1 (a 4 mΩ shunt, R39), so a real
-  reading is possible; the strip doesn't read the modem's signal either.
+- The battery level comes from the cell's voltage alone, so it reads low during
+  a call and high while charging, and the curve is a typical lithium cell's, not
+  this one's. Nothing powers the phone off when the cell is empty.
 - Screens make synchronous IPC calls while drawing, so a slow daemon freezes the UI.
 - No brightness control. The dev panel's backlight is plain GPIO; on the carrier's
   FPC2 it is GPIO12, a PWM pin, so dimming is possible once the panel moves there.

@@ -18,11 +18,18 @@ ui() { $T new-session -d -x 30 -y 17 "$B/ui/blackhand-ui 2>> $B/ui.log"; }
 storage() { "$B/storage" 2>> "$B/storage.log" & spid=$!; soon "[ -S $B/bh-storage.sock ]"; }
 
 export LANG=C.UTF-8 HOME="$B"
+rm -f "$B/battery"
 ui
+check "no battery gauge: the level is unknown" 'see "\[ ? \] ║"'
+echo 3900 > "$B/battery"                        # millivolts: 66%
 check "storage down: the phone stays locked"   'see "HAND WHITE MODE"'
 storage
 check "storage up, first boot: unlocked home"  'see "> SETTINGS"'
 check "battery right-aligned on row 1"         '$T capture-pane -p | sed -n "2p" | grep -q "^.\{23\}\[▓▓░\] ║$"'
+
+echo 3600 > "$B/battery"
+check "a low battery says so"                  'see "BATTERY LOW 8%" && see "\[░░░\] ║"'
+echo 3900 > "$B/battery"
 
 key e e a                                       # settings > appearance > toggle
 check "dark mode on"                           'see "DARK MODE  *ON"'
