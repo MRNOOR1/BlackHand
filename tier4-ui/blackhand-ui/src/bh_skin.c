@@ -26,33 +26,31 @@ static void clock_hm(char *buf, size_t n) {
     else                      snprintf(buf, n, "00:00");
 }
 
-/* 3-cell battery bracket "[##.]" using full/low thirds. */
+/* 3-cell battery bracket "[##.]" using full/low thirds (display width 5). */
 static void battery_bracket(char *buf, size_t n, int pct) {
     int thirds = (pct + 16) / 33;        /* 0..3 */
     if (thirds > 3) thirds = 3;
     if (thirds < 0) thirds = 0;
     char inner[16] = "";
-    for (int i = 0; i < 3; i++) strcat(inner, i < thirds ? "▓" : "░"); /* ▓ / ░ */
+    for (int i = 0; i < 3; i++) strcat(inner, i < thirds ? "▓" : "░");
     snprintf(buf, n, "[%s]", inner);
 }
 
 /* signal ramp glyph by bars (0..4). */
 static const char *signal_ramp(int bars, int connected) {
-    if (!connected) return "▁▁▁";          /* ▁▁▁ */
+    if (!connected) return "▁▁▁";
     switch (bars) {
-        case 0: return "▁▁▁";              /* ▁▁▁ */
-        case 1: return "▂▁▁";              /* ▂▁▁ */
-        case 2: return "▂▄▁";              /* ▂▄▁ */
-        case 3: return "▂▄▆";              /* ▂▄▆ */
-        default:return "▂▄▆";              /* ▂▄▆ */
+        case 0: return "▁▁▁";
+        case 1: return "▂▁▁";
+        case 2: return "▂▄▁";
+        default: return "▂▄▆";
     }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
  *  STATUS STRIP
  * ════════════════════════════════════════════════════════════════════════ */
-void bh_status_strip(struct ncplane *n, int tick) {
-    (void)tick;
+void bh_status_strip(struct ncplane *n) {
     unsigned urows, ucols;
     ncplane_dim_yx(n, &urows, &ucols);
     int cols = (int)ucols;
@@ -64,17 +62,16 @@ void bh_status_strip(struct ncplane *n, int tick) {
 
     char clk[12]; clock_hm(clk, sizeof(clk));
     int center = (cols - (int)strlen(clk)) / 2;
-    int left   = 2;
     int row    = STATUS_ROW;
 
-    put2(n, row, left, t->mid, t->bg, signal_ramp(c.signal_bars, c.connected));
+    put2(n, row, 2, t->mid, t->bg, signal_ramp(c.signal_bars, c.connected));
     put2(n, row, center, t->bright, t->bg, clk);
     char bat[16]; battery_bracket(bat, sizeof(bat), b.percent);
-    put2(n, row, cols - 2 - (int)strlen(bat), t->mid, t->bg, bat);
+    put2(n, row, cols - 2 - 5, t->mid, t->bg, bat);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
- *  DIVIDER
+ *  DIVIDER & HEADER & FOOTER
  * ════════════════════════════════════════════════════════════════════════ */
 void bh_divider(struct ncplane *n, int row) {
     unsigned urows, ucols;
@@ -85,9 +82,22 @@ void bh_divider(struct ncplane *n, int row) {
     for (int x = 2; x < (int)ucols - 2; x++) ncplane_putstr_yx(n, row, x, "─");
 }
 
-/* ══════════════════════════════════════════════════════════════════════════
- *  FOOTER
- * ════════════════════════════════════════════════════════════════════════ */
+void bh_header(struct ncplane *n, const char *title) {
+    unsigned urows, ucols;
+    ncplane_dim_yx(n, &urows, &ucols);
+    int width = INNER_WIDTH(ucols);
+    (void)urows;
+
+    ncplane_set_fg_rgb(n, theme_text_primary());
+    ncplane_set_bg_rgb(n, theme_bg());
+    ncplane_putstr_yx(n, CONTENT_START_ROW, CONTENT_COL, title ? title : "");
+
+    const char *rule = theme_rule_glyph();
+    if (width > 0)
+        ghost_hline(n, CONTENT_START_ROW + 1, CONTENT_COL, width,
+                    (rule && rule[0]) ? rule : "-", theme_text_muted());
+}
+
 void bh_footer(struct ncplane *n) {
     unsigned urows, ucols;
     ncplane_dim_yx(n, &urows, &ucols);
@@ -95,9 +105,7 @@ void bh_footer(struct ncplane *n) {
     if (rows < 4 || cols < 8) return;
     const bh_theme_t *t = theme_active();
 
-    ncplane_set_fg_rgb(n, t->deep);
-    ncplane_set_bg_rgb(n, t->bg);
-    for (int x = 2; x < cols - 2; x++) ncplane_putstr_yx(n, rows - 3, x, "─");
+    bh_divider(n, rows - 3);
     put2(n, rows - 2, 2, t->dim, t->bg, "BLACKHAND");
 }
 
@@ -109,20 +117,39 @@ void bh_list_item(struct ncplane *n, int row, int col, int width,
     const bh_theme_t *t = theme_active();
     if (!left)  left  = "";
     if (!right) right = "";
-    int rlen = (int)strlen(right);
-    char buf[64];
+    char right_clean[64];
+    bh_sanitize(right_clean, sizeof(right_clean), right);
+    int rw = bh_display_width(right_clean);
+    int max_left = width - 2 - (rw > 0 ? rw + 1 : 0);
+    if (max_left < 0) max_left = 0;
+
+    char fit_left[256], buf[264];
+    bh_utf8_fit(fit_left, sizeof(fit_left), left, max_left);
+
     uint32_t sbg = sel ? theme_selection_bg() : t->bg;
     uint32_t fg  = sel ? theme_selection_text() : t->mid;
 
     if (sel) ghost_fill_rect(n, row, col - 1, 1, width + 2, ' ', fg, sbg);
-    snprintf(buf, sizeof(buf), "%s %s", sel ? ">" : " ", left);
+    snprintf(buf, sizeof(buf), "%s %s", sel ? ">" : " ", fit_left);
     put2(n, row, col, fg, sbg, buf);
-    if (rlen) put2(n, row, col + width - rlen, sel ? fg : t->dim, sbg, right);
+    if (rw > 0 && rw <= width) put2(n, row, col + width - rw, sel ? fg : t->dim, sbg, right_clean);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
  *  ACTION CELLS  (global semantic colors)
  * ════════════════════════════════════════════════════════════════════════ */
+static void draw_action_cell(struct ncplane *n, int frow, int x, int cw,
+                             const char *label, int focused,
+                             uint32_t border_col, uint32_t text_col, uint32_t bg) {
+    if (cw < 2) return;
+    if (focused) ghost_fill_rect(n, frow, x, 1, cw, ' ', bg, border_col);
+    int tx = x + (cw - bh_display_width(label)) / 2;
+    if (tx < x + 1) tx = x + 1;
+    put2(n, frow, tx, focused ? bg : text_col, focused ? border_col : bg, label);
+    put2(n, frow, x, focused ? bg : border_col, focused ? border_col : bg, "[");
+    put2(n, frow, x + cw - 1, focused ? bg : border_col, focused ? border_col : bg, "]");
+}
+
 void bh_action_cells(struct ncplane *n, const char *left, const char *right, int focus) {
     unsigned urows, ucols;
     ncplane_dim_yx(n, &urows, &ucols);
@@ -132,37 +159,13 @@ void bh_action_cells(struct ncplane *n, const char *left, const char *right, int
     if (!left)  left  = "OK";
     if (!right) right = "NO";
 
-    int frow  = rows - 2;
-    int mid   = cols / 2;
-    int lw    = mid - 3;             /* left cell inner width  */
-    int gap   = 3;
-    int lx    = 2;
-    int rx    = mid + 1;
-    int rw    = cols - 2 - rx;
-    (void)gap; (void)lw; (void)rw;
+    int frow = rows - 2;
+    int mid  = cols / 2;
+    int lx   = 2;
+    int rx   = mid + 1;
 
-    uint32_t ab = theme_affirm_border(),  at = theme_affirm_text();
-    uint32_t db = theme_destruct_border(), dt = theme_destruct_text();
-
-    /* left = affirmative */
-    {
-        int focused = (focus == 0);
-        int cw = mid - 1 - lx;
-        if (focused) ghost_fill_rect(n, frow, lx, 1, cw, ' ', t->bg, ab);
-        int tx = lx + (cw - (int)strlen(left)) / 2;
-        put2(n, frow, tx, focused ? t->bg : at, focused ? ab : t->bg, left);
-        /* side ticks to read as a bordered cell */
-        put2(n, frow, lx, focused ? t->bg : ab, focused ? ab : t->bg, "[");
-        put2(n, frow, lx + cw - 1, focused ? t->bg : ab, focused ? ab : t->bg, "]");
-    }
-    /* right = destructive */
-    {
-        int focused = (focus == 1);
-        int cw = cols - 2 - rx;
-        if (focused) ghost_fill_rect(n, frow, rx, 1, cw, ' ', t->bg, db);
-        int tx = rx + (cw - (int)strlen(right)) / 2;
-        put2(n, frow, tx, focused ? t->bg : dt, focused ? db : t->bg, right);
-        put2(n, frow, rx, focused ? t->bg : db, focused ? db : t->bg, "[");
-        put2(n, frow, rx + cw - 1, focused ? t->bg : db, focused ? db : t->bg, "]");
-    }
+    draw_action_cell(n, frow, lx, mid - 1 - lx, left, focus == 0,
+                     theme_affirm_border(), theme_affirm_text(), t->bg);
+    draw_action_cell(n, frow, rx, cols - 2 - rx, right, focus == 1,
+                     theme_destruct_border(), theme_destruct_text(), t->bg);
 }

@@ -9,10 +9,11 @@ bool settings_service_get_bool(const char *key);
 void settings_service_set_bool(const char *key, bool enabled);
 void settings_service_toggle_by_key(const char *key);
 int  settings_service_get_timeout_sec(void);
+void settings_service_set_timeout_sec(int sec);
 
-void settings_service_reset_defaults(void);
+int  settings_service_reset_defaults(void);
 
 /* Last write to storage failed; live settings may differ from storage. */
-int settings_service_save_failed(void);
+int  settings_service_save_failed(void);
 
 #endif

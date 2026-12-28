@@ -8,12 +8,15 @@
 #include <string.h>
 #include <time.h>
 
-#include "apps.h"
+#include "ui.h"
 #include "bh_skin.h"
 #include "config.h"
 #include "draw_utils.h"
 #include "ipc.h"
 #include "services/theme_service.h"
+
+/* This screen's id, given when it registers with the UI below. */
+static screen_id s_self;
 
 #define MAX_MEMOS 100   /* as many as the daemon lists */
 #define LIST_ROW (CONTENT_START_ROW + 2)
@@ -100,7 +103,7 @@ static void draw_list(struct ncplane *phone, int bottom, int width) {
     }
 }
 
-void screen_memos_draw(struct ncplane *phone) {
+static void screen_memos_draw(struct ncplane *phone) {
     if (now_ms() - s_last_poll_ms >= 1000) poll_daemon();
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
@@ -148,21 +151,21 @@ static void call(const char *method, const char *name) {
     s_last_poll_ms = -1000000;
 }
 
-screen_id screen_memos_input(uint32_t key) {
+static screen_id screen_memos_input(uint32_t key) {
     int accept = key == KEY_ACTION_PRIMARY || key == NCKEY_ENTER || key == '\n';
 
     if (s_asking_delete) {   /* [A] YES, anything else is no */
         if (accept || key == KEY_SOFT_RIGHT_ACTION) call("memo.delete", s_memos[s_selected].name);
         s_asking_delete = 0;
         s_loaded = 0;
-        return SCREEN_MEMOS;
+        return s_self;
     }
     if (s_recording) {
         if (accept || key == KEY_SOFT_RIGHT_ACTION || key == KEY_SOFT_LEFT_ACTION) {
             call("record_stop", NULL);
             s_loaded = 0;
         }
-        return key == KEY_SOFT_LEFT_ACTION ? SCREEN_HOME : SCREEN_MEMOS;
+        return key == KEY_SOFT_LEFT_ACTION ? SCREEN_HOME : s_self;
     }
     switch (key) {
     case KEY_SOFT_LEFT_ACTION:
@@ -193,5 +196,17 @@ screen_id screen_memos_input(uint32_t key) {
         s_asking_delete = s_count > 0;
         break;
     }
-    return SCREEN_MEMOS;
+    return s_self;
+}
+
+static const bh_screen_t s_screen = {
+    .name  = "MEMOS",
+    .order = 60,
+    .mount = BH_MOUNT_HOME_MENU,
+    .draw  = screen_memos_draw,
+    .input = screen_memos_input,
+};
+
+__attribute__((constructor)) static void register_screen(void) {
+    s_self = bh_register_screen(&s_screen);
 }

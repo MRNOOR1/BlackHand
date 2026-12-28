@@ -4,9 +4,9 @@ project(blackhand_ui C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-
 add_executable(blackhand-ui
   main.c
+  ui.c
   bh_skin.c
   draw_utils.c
   frame_renderer.c
@@ -20,45 +20,12 @@ add_executable(blackhand-ui
   ui-ipcs/storage_ipc.c
 )
 
-
-# tier5-bluetooth/ui: set by blackhand-ui.mk when tier 5 is in the build.
-set(BT_UI_DIR "" CACHE PATH "the Bluetooth screen (tier5-bluetooth/ui)")
-if(BT_UI_DIR)
-  target_sources(blackhand-ui PRIVATE ${BT_UI_DIR}/screen_bluetooth.c)
-  target_include_directories(blackhand-ui PRIVATE ${BT_UI_DIR})
-  target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_BT)
-endif()
-
-# tier6-apps/ui: set by blackhand-ui.mk when tier 6 is in the build.
-set(APPS_UI_DIR "" CACHE PATH "notes, music and memos (tier6-apps/ui)")
-if(APPS_UI_DIR)
-  target_sources(blackhand-ui PRIVATE ${APPS_UI_DIR}/screen_notes.c ${APPS_UI_DIR}/screen_music.c
-    ${APPS_UI_DIR}/screen_memos.c)
-  target_include_directories(blackhand-ui PRIVATE ${APPS_UI_DIR})
-  target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_APPS)
-endif()
-
-# tier7-phone/ui: set by blackhand-ui.mk when tier 7 is in the build.
-set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier7-phone/ui)")
-if(PHONE_UI_DIR)
-  set(PHONE_SOURCES
-    phone.c
-    screens/screen_calls.c
-    screens/screen_messages.c
-    screens/screen_contacts.c
-    services/audio_policy.c
-    services/comm_service.c
-    services/contacts_service.c
-    services/draft_service.c
-    services/file_store.c
-    ui-ipcs/audio_ipc.c
-    ui-ipcs/modem_ipc.c
-  )
-  list(TRANSFORM PHONE_SOURCES PREPEND ${PHONE_UI_DIR}/)
-  target_sources(blackhand-ui PRIVATE ${PHONE_SOURCES})
-  target_include_directories(blackhand-ui PRIVATE ${PHONE_UI_DIR})
-  target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_PHONE)
-endif()
+set(BLACKHAND_UI_MODULES "" CACHE STRING "Semicolon-separated higher-tier UI module directories")
+foreach(mod_dir IN LISTS BLACKHAND_UI_MODULES)
+  if(EXISTS "${mod_dir}/module.cmake")
+    include("${mod_dir}/module.cmake")
+  endif()
+endforeach()
 
 target_include_directories(blackhand-ui PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
@@ -72,6 +39,8 @@ target_compile_definitions(blackhand-ui PRIVATE
   _XOPEN_SOURCE=700
   _DEFAULT_SOURCE
 )
+
+target_compile_options(blackhand-ui PRIVATE -Wall -Wextra)
 
 find_path(NOTCURSES_INCLUDE_DIR
   NAMES notcurses/notcurses.h
@@ -132,7 +101,6 @@ set(BLACKHAND_UI_LINK_LIBS
   "${BLACKHAND_IPC_LIBRARY}"
   Threads::Threads
   OpenSSL::Crypto
-  m
 )
 
 if(NOTCURSES_LIBRARY)

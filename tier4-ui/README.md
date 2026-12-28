@@ -1,34 +1,35 @@
 # Tier 4 — UI
 
 **Purpose:** the notcurses UI: home, settings, the lock (hand white) and PIN, and
-the keypad. With tier 5 in the build, Settings has Connectivity > Bluetooth; with
-tier 6, Notes joins the home menu; with tier 7, the phone apps do.
+the keypad. Higher tiers plug screens in via `bh_register_screen()` and
+`module.cmake`: Tier 5 registers Bluetooth under Settings > Connectivity; Tier 6
+registers Notes, Music, and Memos on the home menu; Tier 8 registers PHONE,
+MESSAGES and CONTACTS. PHONE's `takes_over` brings a ringing call to the front
+from any screen, the lock screen too; a screen's `badge` puts a note on its
+home row ("2 MISSED"). The status strip's signal is none (`hardware.c`, a weak
+symbol) unless Tier 8 replaces it with the modem's.
 
-**Builds on:** Tier 2 (it runs in the `bh` tmux session) and Tier 3 (IPC, and
-storage keeps its settings and PIN).
-**Needed by:** Tier 5, whose Bluetooth screen (`tier5-bluetooth/ui/`), Tier 6,
-whose apps (`tier6-apps/ui/`), and Tier 7, whose phone apps (`tier7-phone/ui/`),
-are compiled into it.
+**Builds on:** Tier 2 (run via `/etc/blackhand/session-cmd` inside the `bh` tmux
+session) and Tier 3 (IPC, and storage keeps its settings and PIN).
+**Needed by:** Tier 5 (`tier5-bluetooth/ui/`), Tier 6 (`tier6-apps/ui/`), and
+Tier 8 (`tier8-phone-apps/ui/`).
 
 ## What's here
 | Item | Role |
 |---|---|
-| `notcurses/` | notcurses 3.0.11: no multimedia, no C++, no GPM |
-| `config.txt`, `linux.fragment` | the carrier's volume buttons as kernel keys: VOL− GPIO16 (114), VOL+ GPIO25 (115), `gpio-keys` built in |
-| `blackhand-ui/src/` | the UI (CMake), 30×17 grid, about 2,200 lines |
-| `main.c` | the loop: draw the current screen, read a key, hand it to the screen |
-| `screens/` | home (with the lock screen and PIN prompt) and settings |
-| `services/` | settings and the PIN (both in storage), the theme, and multitap text entry (SMS, notes) |
-| `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | the border, status strip, rules, list rows and popups |
-| `ui-ipcs/storage_ipc.c` | the UI's calls to storage |
+| `notcurses/` | notcurses 3.0.11 (`notcurses.hash` verified): no multimedia, no C++, no GPM |
+| `overlay/etc/blackhand/session-cmd` | tier 2 `bh-session` drop-in (`exec /usr/bin/blackhand-ui`) |
+| `blackhand-ui/src/` | the UI (CMake, `-Wall -Wextra`), 30×17 grid |
+| `main.c`, `ui.c`, `ui.h` | event loop, key filter (`bh_should_dispatch_key`), and `bh_screen_t` screen registration table |
+| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, dynamic Connectivity, System Info reading `/etc/blackhand/build-id`, Power Off) |
+| `services/` | independent `appearance`/`security` settings, PIN + persisted `fail_count` lockout, theme, and multitap text entry |
+| `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | border, status strip, header/footer rules, UTF-8 `wcwidth()` clipping/sanitization (`bh_utf8_fit`, `bh_sanitize`), list rows, and popups |
+| `ui-ipcs/storage_ipc.c` | the UI's calls to storage over `ipc_call()` |
 
-The phone apps are compiled in only when `BR2_PACKAGE_BLACKHAND_MODEM=y`
-(`blackhand-ui.mk` passes `PHONE_UI_DIR`; the code sees `BLACKHAND_PHONE`).
-`main.c` reaches them through the `phone_*` hooks in `tier7-phone/ui/phone.h`.
-The Bluetooth screen likewise, when `BR2_PACKAGE_BLACKHAND_BT=y` (`BT_UI_DIR`,
-`BLACKHAND_BT`): Settings shows Connectivity, which opens `SCREEN_BLUETOOTH`.
-And tier 6's apps, when `BR2_PACKAGE_BLACKHAND_AUDIO=y` (`APPS_UI_DIR`,
-`BLACKHAND_APPS`): NOTES on the home menu opens `SCREEN_NOTES`.
+`blackhand-ui.mk` passes enabled higher-tier UI directories in
+`-DBLACKHAND_UI_MODULES=...`; `CMakeLists.txt` includes each module's
+`module.cmake`, and modules register themselves with `bh_register_screen()` via
+`__attribute__((constructor))`.
 
 ## Keys
 W/S move, A accepts, D is the destructive action (reject, delete, backspace),
@@ -39,30 +40,37 @@ the PIN.
 ## Settings and the PIN
 | What | Where (storage) |
 |---|---|
-| night mode, screen timeout | `settings/appearance.json`: `night_mode`, `timeout_sec` |
+| night mode, screen timeout (`15s`–`600s`, default `60s`) | `settings/appearance.json`: `night_mode`, `timeout_sec` |
 | the lock (hand white) | `settings/security.json`: `hand_white` |
-| the PIN | `settings/security.json`: `pin` = `bhpin2:<rounds>:<salt>:<hash>`, PBKDF2-SHA256, 20000 rounds |
+| the PIN & persisted failure counter | `settings/security.json`: `pin` = `bhpin2:<rounds>:<salt>:<hash>`, `fail_count` |
 
-- Settings are kept in memory and each change is written through. A failed write
-  shows SETTINGS NOT SAVED.
-- Storage and the UI are both services, and storage may answer later. Until it
-  has, **the phone counts as locked and no PIN is accepted**. Loading is retried
-  once a second.
+- Settings are kept in memory (`appearance` and `security` loaded independently
+  so corrupt `appearance.json` cannot block unlocking) and each change is
+  written through. A failed write shows `SETTINGS NOT SAVED` above the footer rule.
+- Storage and the UI are both services, and storage may answer later. Until
+  `security.json` answers, **the phone counts as locked and no PIN is accepted**.
+  Loading is retried once a second.
 - The default PIN `0000` is written only when storage answers and has no PIN, so
   a slow storage can never replace a real PIN. A PIN value that doesn't parse is
   never overwritten and nothing unlocks against it.
 - A check takes about 95 ms on the CM4 (600000 rounds took 2.8 s, with the UI
-  waiting). The rounds only slow someone who has the SD card, and a 4-digit PIN
-  can't stop them at any count; the lockout is what stops guessing: two wrong
-  PINs are free, then each one locks the prompt for 5 s more, up to 60 s.
+  waiting). Two wrong PINs are free, then each wrong guess adds 5 s lockout up
+  to 60 s; `fail_count` persists in `security.json` so a reboot enforces the
+  lockout window from boot.
 - An older `bhpin1:` PIN (600000 rounds) still unlocks and is saved as `bhpin2`
   the first time it does.
-- The factory wipe (Security > WHITE WIPE, after the PIN) is one `storage.wipe`,
-  then the defaults and `0000` are written back.
+- The factory wipe (Security > WHITE WIPE, after the PIN) stops active media via
+  `on_pre_wipe()`, calls `storage.wipe`, runs `on_wipe()` on registered screens,
+  truncates `/var/log/blackhand/*.log`, and writes defaults and `0000` back.
 - The UI writes nothing in `/data` itself.
 
 ## Tests
 ### Host: `make test TIER=4`
+- `test_ui_unit.c`:
+  - multitap `'1'` immediate commit (`"11"`) and `'2'`–`'9'` digit cycling
+  - `bh_should_dispatch_key()` `NCTYPE_PRESS`/`NCTYPE_RELEASE` 2-key rollover & `NCTYPE_REPEAT`
+  - `bh_sanitize()` & `bh_utf8_fit()` (`Cc`/`Cf` stripping, `wcwidth()` wide chars, `max <= 0`)
+  - `bh_register_screen()` deterministic ordering & mount filtering
 - `test_pin.c`, against the real storage daemon:
   - storage down: nothing unlocks, nothing written
   - storage up with no PIN: `0000` is written
@@ -70,16 +78,19 @@ the PIN.
   - the PIN survives a restart (a fresh process)
   - storage down at start: the real PIN is not replaced
   - an older `bhpin1` PIN unlocks and is upgraded to `bhpin2`
+  - `fail_count` persists across restarts and enforces boot lockout
   - an unreadable PIN value unlocks nothing and is never overwritten
 - `ui.sh`: the real UI, built from the sources `CMakeLists.txt` lists, in a
   30×17 tmux window on the real storage daemon:
   - storage down: the phone stays locked
-  - storage up, first boot: unlocked home
+  - storage up, first boot: unlocked home, `[▓▓░]` right-aligned on row 1
   - dark mode on, saved in `appearance.json`, kept after a UI restart
   - dark mode applied when the UI starts before storage answers
-  - lock; a wrong PIN refused; `0000` unlocks
-  - only the PIN's verifier is stored
-  - the factory wipe goes home and storage is back to defaults
+  - `Q` exit-arm expires after 2 s, PIN prompt renders `----` and `[Cancel]`
+  - wrong PIN refused; `0000` unlocks; only verifier stored
+  - `TIMEOUT` cycles to `15s` and auto-locks after 15 s
+  - corrupt `appearance.json` does not prevent unlocking with `0000`
+  - factory wipe clears content area, lists Notes/media/calls/SMS, confirms on `A`, resets storage to defaults
   - nothing in `/data` outside storage's folders
 
 ### Device: `make device-test TIER=4 HOST=<ip>`
@@ -91,8 +102,6 @@ Runs tiers 1–3 first, then:
 | the screen is drawn | the pane shows `BLACKHAND` |
 | the PIN is a verifier in storage | `security.pin` starts `bhpin2:` |
 | the UI writes nothing past storage | `/data` has only `content` and `settings` |
-| two gpio-keys (the volume buttons) | two `button` devices bound to `gpio-keys` |
-|   labelled volume-down and volume-up | their device-tree labels |
 | a killed UI is restarted | a new PID within 5 s |
 
 ### By hand (on the panel)
@@ -117,8 +126,9 @@ keys were driven over SSH (`bh-session`); the board's own keypad is still to try
 - No brightness control. The dev panel's backlight is plain GPIO; on the carrier's
   FPC2 it is GPIO12, a PWM pin, so dimming is possible once the panel moves there.
 - The 4-digit PIN is low entropy and doesn't encrypt `/data`.
-- The volume buttons are kernel key events: the UI reads keys from tmux, so it
-  doesn't see them. With tier 6 in the build the audio daemon reads them.
+- The volume buttons are kernel key events (`gpio-keys`, brought up in tier 1):
+  the UI reads keys from tmux, so it doesn't see them. With tier 6 in the build
+  the audio daemon reads them.
 - The keypad W/S/A/D/Q/E mapping has not been confirmed on hardware. The carrier's
   CN10 (5 V, 3.3 V, I2C1, GPIO22) looks like its connector; not confirmed.
 - POWER OFF can't cut the power: the SW6 latch keeps the board on (tier 1).

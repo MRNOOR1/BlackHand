@@ -1,6 +1,7 @@
 /* The PIN service against the real storage daemon (argv[1]), with its data
  * and socket under build/. "After a restart" runs this binary again, as
- * "test_pin --verify PIN", so nothing is remembered in memory. */
+ * "test_pin --verify PIN" or "test_pin --lockout PIN", so nothing is remembered
+ * in memory. */
 #include "pin_service.h"
 #include "ipc.h"
 #include <assert.h>
@@ -38,6 +39,14 @@ static int fresh_verify(const char *pin)
     return system(cmd) == 0;
 }
 
+/* 1 if a fresh process reports active lockout and rejects even valid `pin`. */
+static int fresh_locked_out(const char *pin)
+{
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd), "%s --lockout %s", self, pin);
+    return system(cmd) == 0;
+}
+
 static char *security_file(void)
 {
     static char buf[512];
@@ -65,15 +74,21 @@ int main(int argc, char **argv)
         pin_service_init();
         return pin_service_verify(argv[2]) ? 0 : 1;
     }
+    if (argc == 3 && !strcmp(argv[1], "--lockout")) {
+        pin_service_init();
+        return (pin_service_lockout_remaining_sec() > 0 && !pin_service_verify(argv[2])) ? 0 : 1;
+    }
 
     /* Storage down: no PIN is accepted and nothing is written. */
     pin_service_init();
+    assert(!pin_service_ready());
     assert(!pin_service_verify("0000"));
     assert(security_file()[0] == '\0');
     puts("  ok   storage down: nothing unlocks, nothing written");
 
     pid_t storage = start_storage(argv[1]);
     sleep(1);                                   /* the service retries once a second */
+    assert(pin_service_ready());
     assert(pin_service_verify("0000"));
     assert(strstr(security_file(), "\"pin\":\"bhpin2:20000:"));
     puts("  ok   storage up with no PIN: the default 0000 is written, rounds stored");
@@ -106,12 +121,28 @@ int main(int argc, char **argv)
     assert(fresh_verify("4321"));
     puts("  ok   an older bhpin1 PIN unlocks and is upgraded to bhpin2");
 
+    /* Success resets persisted fail_count to 0; >2 failures persist fail_count
+     * and enforce a boot lockout window across restarts. */
+    assert(strstr(security_file(), "\"fail_count\":0"));
+    assert(!fresh_verify("0000"));
+    assert(strstr(security_file(), "\"fail_count\":1"));
+    assert(!fresh_verify("0000"));
+    assert(strstr(security_file(), "\"fail_count\":2"));
+    assert(fresh_verify("4321"));
+    assert(strstr(security_file(), "\"fail_count\":0"));
+    assert(!fresh_verify("0000"));
+    assert(!fresh_verify("0000"));
+    assert(!fresh_verify("0000"));
+    assert(strstr(security_file(), "\"fail_count\":3"));
+    assert(fresh_locked_out("4321"));
+    puts("  ok   fail_count persists and enforces lockout across restarts");
+
     set_security_pin("garbage");
     assert(!fresh_verify("0000") && !fresh_verify("9876"));
     assert(strstr(security_file(), "garbage"));
     puts("  ok   an unreadable PIN unlocks nothing and is never overwritten");
 
     stop_storage(storage);
-    puts("PASS: PIN in storage: default, change, restart, storage down, old format, corruption");
+    puts("PASS: PIN in storage: default, change, restart, storage down, old format, lockout, corruption");
     return 0;
 }

@@ -1,28 +1,22 @@
 #include "multitap_service.h"
+#include "../ui.h"
 
 #include <ctype.h>
 #include <string.h>
-#include <time.h>
 
 #define MULTITAP_TIMEOUT_MS 1000
-
-static long long now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ((long long)ts.tv_sec * 1000LL) + (ts.tv_nsec / 1000000LL);
-}
 
 static const char *seq_for_key(uint32_t key) {
     switch (key) {
         case '1': return "1";
-        case '2': return "abc";
-        case '3': return "def";
-        case '4': return "ghi";
-        case '5': return "jkl";
-        case '6': return "mno";
-        case '7': return "pqrs";
-        case '8': return "tuv";
-        case '9': return "wxyz";
+        case '2': return "abc2";
+        case '3': return "def3";
+        case '4': return "ghi4";
+        case '5': return "jkl5";
+        case '6': return "mno6";
+        case '7': return "pqrs7";
+        case '8': return "tuv8";
+        case '9': return "wxyz9";
         case '0': return " 0";
         case '*': return ".,!?";
         default: return NULL;
@@ -72,9 +66,10 @@ int multitap_apply_key(multitap_state *state, uint32_t key, int field, char *buf
     if (seq_len == 0) return 0;
 
     multitap_set_field(state, field);
-    long long t = now_ms();
+    long long t = (long long)bh_now_ms();
 
-    if (state->active && state->key == key && state->field == field && (t - state->last_ms) <= MULTITAP_TIMEOUT_MS) {
+    if (seq_len > 1 && state->active && state->key == key &&
+        state->field == field && (t - state->last_ms) <= MULTITAP_TIMEOUT_MS) {
         state->index = (state->index + 1) % (int)seq_len;
         if (state->pos < strlen(buf)) {
             buf[state->pos] = with_case(seq[state->index], state->uppercase);
@@ -89,12 +84,16 @@ int multitap_apply_key(multitap_state *state, uint32_t key, int field, char *buf
     buf[len] = with_case(seq[0], state->uppercase);
     buf[len + 1] = '\0';
 
-    state->active = 1;
-    state->key = key;
-    state->index = 0;
-    state->pos = len;
-    state->field = field;
-    state->last_ms = t;
+    if (seq_len == 1) {
+        multitap_reset(state);
+    } else {
+        state->active = 1;
+        state->key = key;
+        state->index = 0;
+        state->pos = len;
+        state->field = field;
+        state->last_ms = t;
+    }
     return 1;
 }
 

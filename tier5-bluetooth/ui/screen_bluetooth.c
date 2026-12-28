@@ -9,12 +9,15 @@
 #include <string.h>
 #include <time.h>
 
-#include "bluetooth.h"
+#include "ui.h"
 #include "bh_skin.h"
 #include "config.h"
 #include "draw_utils.h"
 #include "ipc.h"
 #include "services/theme_service.h"
+
+/* This screen's id, given when it registers with the UI below. */
+static screen_id s_self;
 
 #define MAX_DEVICES 40   /* as many as blackhand-bt lists */
 #define LIST_ROW (CONTENT_START_ROW + 3)
@@ -143,7 +146,7 @@ static void draw_list(struct ncplane *phone, int bottom, int width) {
     }
 }
 
-void screen_bluetooth_draw(struct ncplane *phone) {
+static void screen_bluetooth_draw(struct ncplane *phone) {
     if (now_ms() - s_last_poll_ms >= 1000) {
         poll_daemon();
         s_last_poll_ms = now_ms();
@@ -179,7 +182,7 @@ void screen_bluetooth_draw(struct ncplane *phone) {
     }
 }
 
-screen_id screen_bluetooth_input(uint32_t key) {
+static screen_id screen_bluetooth_input(uint32_t key) {
     int accept = key == KEY_ACTION_PRIMARY || key == KEY_SOFT_RIGHT_ACTION ||
                  key == NCKEY_ENTER || key == '\n';
     const bt_device *sel = s_selected > 0 ? &s_devs[s_selected - 1] : NULL;
@@ -187,7 +190,7 @@ screen_id screen_bluetooth_input(uint32_t key) {
     if (s_forget_mac[0]) {   /* [A] YES, anything else is no */
         if (accept) act("bt.forget", s_forget_mac);
         s_forget_mac[0] = '\0';
-        return SCREEN_BLUETOOTH;
+        return s_self;
     }
     if (key == KEY_SOFT_LEFT_ACTION) return SCREEN_SETTINGS;
     if (key == NCKEY_UP && s_selected > 0) s_selected--;
@@ -200,5 +203,17 @@ screen_id screen_bluetooth_input(uint32_t key) {
         copy(s_forget_mac, sizeof(s_forget_mac), sel->mac);
         copy(s_forget_name, sizeof(s_forget_name), sel->name);
     }
-    return SCREEN_BLUETOOTH;
+    return s_self;
+}
+
+static const bh_screen_t s_screen = {
+    .name  = "BLUETOOTH",
+    .order = 10,
+    .mount = BH_MOUNT_SETTINGS_SUBMENU,
+    .draw  = screen_bluetooth_draw,
+    .input = screen_bluetooth_input,
+};
+
+__attribute__((constructor)) static void register_screen(void) {
+    s_self = bh_register_screen(&s_screen);
 }

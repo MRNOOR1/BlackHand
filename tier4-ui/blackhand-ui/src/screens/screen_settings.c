@@ -1,7 +1,12 @@
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <notcurses/notcurses.h>
+#include <openssl/crypto.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "config.h"
 #include "draw_utils.h"
@@ -11,9 +16,8 @@
 #include "services/theme_service.h"
 #include "services/pin_service.h"
 #include "ui-ipcs/storage_ipc.h"
-#ifdef BLACKHAND_PHONE
-#include "phone.h"
-#endif
+
+#define MAX_SUBMENU_ITEMS 8
 
 typedef enum {
     SETT_MODE_MAIN,
@@ -21,28 +25,16 @@ typedef enum {
     SETT_MODE_SECURITY,
     SETT_MODE_INFO,
     SETT_MODE_PIN_ENTRY,
-    SETT_MODE_PIN_CHANGE,
     SETT_MODE_WIPE_CONFIRM,
     SETT_MODE_WIPE_RESULT,
     SETT_MODE_POWEROFF_CONFIRM,
     SETT_MODE_CONNECTIVITY,
 } settings_mode_t;
 
-/* Each item opens its mode. Connectivity is there with tier 5 (Bluetooth). */
-static const struct { const char *label; settings_mode_t mode; } main_items[] = {
-    { SETTINGS_MAIN_ITEM_APPEARANCE,  SETT_MODE_APPEARANCE },
-    { SETTINGS_MAIN_ITEM_SECURITY,    SETT_MODE_SECURITY },
-#ifdef BLACKHAND_BT
-    { "CONNECTIVITY",                 SETT_MODE_CONNECTIVITY },
-#endif
-    { SETTINGS_MAIN_ITEM_SYSTEM_INFO, SETT_MODE_INFO },
-    { "POWER OFF",                    SETT_MODE_POWEROFF_CONFIRM },
-};
-#define MAIN_ITEM_COUNT ((int)(sizeof(main_items) / sizeof(main_items[0])))
-
-typedef enum {
-    APP_NIGHT_MODE,
-} appearance_item_t;
+typedef struct {
+    const char      *label;
+    settings_mode_t  mode;
+} main_item_t;
 
 typedef enum {
     SEC_HAND_WHITE,
@@ -50,44 +42,99 @@ typedef enum {
     SEC_UPDATE_PIN,
 } security_item_t;
 
+static const int TIMEOUT_STEPS[] = { 15, 30, 60, 120, 300, 600 };
+#define TIMEOUT_STEP_COUNT ((int)(sizeof(TIMEOUT_STEPS) / sizeof(TIMEOUT_STEPS[0])))
+
 static settings_mode_t mode = SETT_MODE_MAIN;
 static int s_selected = 0;
 static int s_sub_selected = 0;
 
 static char pin_buf[8] = {0};
 static int pin_len = 0;
-static int pin_purpose = 0;
+static int pin_purpose = 0;   /* 0 = wipe verify, 1 = old PIN, 2 = new PIN, 3 = confirm new PIN */
 static char pin_new_buf[8] = {0};
 static char pin_old_buf[8] = {0};
 static char pin_error[64] = {0};
 
-static int s_wipe_yes = 0;
 static int s_poweroff_requested = 0;
 static int s_poweroff_error = 0;
 
-/* Set when the wipe left data behind; the result popup says so. */
-static int s_wipe_failed = 0;
+static int build_main_items(main_item_t *out, int max) {
+    screen_id sub_ids[MAX_SUBMENU_ITEMS];
+    const bh_screen_t *sub_descs[MAX_SUBMENU_ITEMS];
+    int has_conn = bh_screens_for_mount(BH_MOUNT_SETTINGS_SUBMENU, sub_ids, sub_descs, MAX_SUBMENU_ITEMS) > 0;
+
+    int n = 0;
+    if (n < max) out[n++] = (main_item_t){ "APPEARANCE",  SETT_MODE_APPEARANCE };
+    if (n < max) out[n++] = (main_item_t){ "SECURITY",    SETT_MODE_SECURITY };
+    if (has_conn && n < max)
+                 out[n++] = (main_item_t){ "CONNECTIVITY", SETT_MODE_CONNECTIVITY };
+    if (n < max) out[n++] = (main_item_t){ "SYSTEM INFO", SETT_MODE_INFO };
+    if (n < max) out[n++] = (main_item_t){ "POWER OFF",   SETT_MODE_POWEROFF_CONFIRM };
+    return n;
+}
+
+static void reset_pin_entry(void) {
+    OPENSSL_cleanse(pin_buf, sizeof(pin_buf));
+    pin_len = 0;
+    pin_error[0] = '\0';
+}
+
+static void reset_all_pin_state(void) {
+    reset_pin_entry();
+    OPENSSL_cleanse(pin_old_buf, sizeof(pin_old_buf));
+    OPENSSL_cleanse(pin_new_buf, sizeof(pin_new_buf));
+}
+
+void screen_settings_on_lock(void) {
+    reset_all_pin_state();
+    mode = SETT_MODE_MAIN;
+    s_selected = 0;
+    s_sub_selected = 0;
+    s_poweroff_error = 0;
+}
+
+static int truncate_logs(void) {
+    const char *dir_path = "/var/log/blackhand";
+    DIR *d = opendir(dir_path);
+    if (!d) return (errno == ENOENT) ? 0 : -1;
+
+    int rc = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        size_t len = strlen(de->d_name);
+        if (len < 4 || strcmp(de->d_name + len - 4, ".log") != 0) continue;
+        char path[256];
+        if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir_path, de->d_name) >= sizeof(path)) {
+            rc = -1;
+            continue;
+        }
+        int fd = open(path, O_WRONLY | O_TRUNC | O_NOFOLLOW);
+        if (fd >= 0) {
+            close(fd);
+        } else if (errno != ENOENT && errno != EISDIR) {
+            rc = -1;
+        }
+    }
+    closedir(d);
+    return rc;
+}
 
 /* Returns 1 if the wipe completed, 0 if anything was left behind: a caller
- * must tell the user, never report a wipe that half-happened. Storage erases
- * contacts, history, the draft and settings, corrupt files included. */
+ * must tell the user, never report a wipe that half-happened. */
 static int wipe_phone_data(void) {
+    bh_run_pre_wipe();
+
     int all_ok = storage_ipc_wipe() == 0;
-#ifdef BLACKHAND_PHONE
-    if (phone_wiped() != 0) all_ok = 0;
-#endif
+    if (bh_run_wipe() != 0) all_ok = 0;
+    if (truncate_logs() != 0) all_ok = 0;
+
     if (all_ok) {
-        settings_service_reset_defaults();
+        if (settings_service_reset_defaults() != 0) all_ok = 0;
         if (pin_service_reset() != 0) all_ok = 0;
     }
     theme_service_sync_from_settings();
     return all_ok;
-}
-
-static void reset_pin_entry(void) {
-    pin_buf[0] = '\0';
-    pin_len = 0;
-    pin_error[0] = '\0';
 }
 
 static void draw_main(struct ncplane *phone) {
@@ -96,25 +143,20 @@ static void draw_main(struct ncplane *phone) {
     int footer = (int)rows - FOOTER_ROW_OFFSET;
     int width = INNER_WIDTH(cols);
 
-    ncplane_set_fg_rgb(phone, theme_text_primary());
-    ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "SETTINGS");
-
-    ncplane_set_fg_rgb(phone, theme_text_muted());
-    const char *rule = theme_rule_glyph();
-    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
-        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
+    bh_header(phone, "SETTINGS");
 
     ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(),
-               settings_service_get_bool(SETTINGS_KEY_NIGHT_MODE) ? "Mode: Dark" : "Mode: Light");
+               settings_service_get_bool(SETTINGS_KEY_NIGHT_MODE) ? "Night: ON" : "Night: OFF");
 
+    main_item_t items[8];
+    int count = build_main_items(items, 8);
     if (s_selected < 0) s_selected = 0;
-    if (s_selected >= MAIN_ITEM_COUNT) s_selected = MAIN_ITEM_COUNT - 1;
+    if (s_selected >= count) s_selected = count - 1;
 
-    for (int i = 0; i < MAIN_ITEM_COUNT; i++) {
+    for (int i = 0; i < count; i++) {
         int row = CONTENT_START_ROW + 3 + i;
         if (row >= footer) break;
-        bh_list_item(phone, row, CONTENT_COL, width, main_items[i].label, "", i == s_selected);
+        bh_list_item(phone, row, CONTENT_COL, width, items[i].label, "", i == s_selected);
     }
 
     ghost_softkeys(phone, "[Back]", "[Open]");
@@ -126,22 +168,22 @@ static void draw_appearance(struct ncplane *phone) {
     int footer = (int)rows - FOOTER_ROW_OFFSET;
     int width = INNER_WIDTH(cols);
 
-    ncplane_set_fg_rgb(phone, theme_text_primary());
-    ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "APPEARANCE");
+    bh_header(phone, "APPEARANCE");
 
-    ncplane_set_fg_rgb(phone, theme_text_muted());
-    const char *rule = theme_rule_glyph();
-    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
-        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
+    if (s_sub_selected < 0) s_sub_selected = 0;
+    if (s_sub_selected > 1) s_sub_selected = 1;
 
-    s_sub_selected = APP_NIGHT_MODE;
-
-    int row = CONTENT_START_ROW + 4;
+    int row = CONTENT_START_ROW + 3;
     if (row < footer)
         bh_list_item(phone, row, CONTENT_COL, width, "DARK MODE",
                      settings_service_get_bool(SETTINGS_KEY_NIGHT_MODE) ? "ON" : "OFF",
                      s_sub_selected == 0);
+    if (row + 1 < footer) {
+        char tbuf[16];
+        snprintf(tbuf, sizeof(tbuf), "%ds", settings_service_get_timeout_sec());
+        bh_list_item(phone, row + 1, CONTENT_COL, width, "TIMEOUT",
+                     tbuf, s_sub_selected == 1);
+    }
 
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
@@ -152,14 +194,7 @@ static void draw_security(struct ncplane *phone) {
     int footer = (int)rows - FOOTER_ROW_OFFSET;
     int width = INNER_WIDTH(cols);
 
-    ncplane_set_fg_rgb(phone, theme_text_primary());
-    ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "SECURITY");
-
-    ncplane_set_fg_rgb(phone, theme_text_muted());
-    const char *rule = theme_rule_glyph();
-    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
-        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
+    bh_header(phone, "SECURITY");
 
     int total = 3;
     if (s_sub_selected >= total) s_sub_selected = total - 1;
@@ -181,24 +216,61 @@ static void draw_security(struct ncplane *phone) {
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
 
-/* One item for now: Bluetooth, a screen of its own (tier 5). */
 static void draw_connectivity(struct ncplane *phone) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
+    int footer = (int)rows - FOOTER_ROW_OFFSET;
     int width = INNER_WIDTH(cols);
-    (void)rows;
 
-    ncplane_set_fg_rgb(phone, theme_text_primary());
-    ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "CONNECTIVITY");
+    bh_header(phone, "CONNECTIVITY");
 
-    ncplane_set_fg_rgb(phone, theme_text_muted());
-    const char *rule = theme_rule_glyph();
-    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
-        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
+    screen_id sub_ids[MAX_SUBMENU_ITEMS];
+    const bh_screen_t *sub_descs[MAX_SUBMENU_ITEMS];
+    int count = bh_screens_for_mount(BH_MOUNT_SETTINGS_SUBMENU, sub_ids, sub_descs, MAX_SUBMENU_ITEMS);
+    if (count == 0) {
+        ghost_text(phone, CONTENT_START_ROW + 3, CONTENT_COL, theme_text_muted(), "NONE");
+        ghost_softkeys(phone, "[Back]", "");
+        return;
+    }
+    if (s_sub_selected < 0) s_sub_selected = 0;
+    if (s_sub_selected >= count) s_sub_selected = count - 1;
 
-    bh_list_item(phone, CONTENT_START_ROW + 3, CONTENT_COL, width, "BLUETOOTH", "OPEN", 1);
+    for (int i = 0; i < count; i++) {
+        int row = CONTENT_START_ROW + 3 + i;
+        if (row >= footer) break;
+        bh_list_item(phone, row, CONTENT_COL, width, sub_descs[i]->name, "OPEN", i == s_sub_selected);
+    }
     ghost_softkeys(phone, "[Back]", "[Open]");
+}
+
+static void read_build_id(char *out, size_t out_sz, int max_cols) {
+    bh_utf8_fit(out, out_sz, "host", max_cols);
+    FILE *f = fopen("/etc/blackhand/build-id", "r");
+    if (!f) return;
+
+    char line[64], tier[64] = "", commit[64] = "", first[64] = "";
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (!first[0] && line[0]) snprintf(first, sizeof(first), "%s", line);
+        if (strncmp(line, "tier=", 5) == 0)
+            snprintf(tier, sizeof(tier), "%s", line + 5);
+        else if (strncmp(line, "commit=", 7) == 0)
+            snprintf(commit, sizeof(commit), "%s", line + 7);
+    }
+    fclose(f);
+
+    char combined[140] = "";
+    if (tier[0] && commit[0])
+        snprintf(combined, sizeof(combined), "T%.15s %.31s", tier, commit);
+    else if (tier[0])
+        snprintf(combined, sizeof(combined), "T%.31s", tier);
+    else if (commit[0])
+        snprintf(combined, sizeof(combined), "%.31s", commit);
+    else if (first[0])
+        snprintf(combined, sizeof(combined), "%.63s", first);
+
+    if (combined[0])
+        bh_utf8_fit(out, out_sz, combined, max_cols);
 }
 
 static void draw_info(struct ncplane *phone) {
@@ -207,36 +279,24 @@ static void draw_info(struct ncplane *phone) {
     int width = INNER_WIDTH(cols);
     (void)rows;
 
-    ncplane_set_fg_rgb(phone, theme_text_primary());
-    ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "SYSTEM INFO");
+    bh_header(phone, "SYSTEM INFO");
 
-    ncplane_set_fg_rgb(phone, theme_text_muted());
-    const char *rule = theme_rule_glyph();
-    for (int x = 0; x < width && CONTENT_COL + x < (int)cols - 1; x++)
-        ncplane_putstr_yx(phone, CONTENT_START_ROW + 1, CONTENT_COL + x, (rule && rule[0]) ? rule : "-");
+    char build_id[32];
+    read_build_id(build_id, sizeof(build_id), width - 12);
 
     int row = CONTENT_START_ROW + 3;
     ghost_label_value(phone, row,     CONTENT_COL, CONTENT_COL + 12, "MODEL", "BlackHand OS");
     ghost_label_value(phone, row + 1, CONTENT_COL, CONTENT_COL + 12, "VERSION", "Phase 1");
     ghost_label_value(phone, row + 2, CONTENT_COL, CONTENT_COL + 12, "PLATFORM", "CM4");
     ghost_label_value(phone, row + 3, CONTENT_COL, CONTENT_COL + 12, "DISPLAY", "240x280");
+    ghost_label_value(phone, row + 4, CONTENT_COL, CONTENT_COL + 12, "BUILD", build_id);
 
     ghost_softkeys(phone, "[Back]", "");
 }
 
 static void draw_pin_entry(struct ncplane *phone) {
-    unsigned rows, cols;
-    ncplane_dim_yx(phone, &rows, &cols);
-
-    int w = SETTINGS_PIN_POPUP_WIDTH;
-    int h = SETTINGS_PIN_POPUP_HEIGHT;
-    int top = ((int)rows - h) / 2;
-    int left = ((int)cols - w) / 2;
-    if (top < UI_POPUP_MIN_TOP) top = UI_POPUP_MIN_TOP;
-    if (left < UI_POPUP_MIN_LEFT) left = UI_POPUP_MIN_LEFT;
-
-    ghost_fill_rect(phone, top, left, h, w, ' ', theme_text_primary(), theme_bg());
+    int top = 0, left = 0;
+    ghost_popup_box(phone, SETTINGS_PIN_POPUP_WIDTH, SETTINGS_PIN_POPUP_HEIGHT, &top, &left);
 
     const char *title = "ENTER PIN";
     if (pin_purpose == 1) title = "CURRENT PIN";
@@ -245,40 +305,50 @@ static void draw_pin_entry(struct ncplane *phone) {
 
     ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X, theme_text_primary(), title);
 
-    char dots[8] = "    ";
+    char dots[8] = "----";
     for (int i = 0; i < pin_len && i < 4; i++) dots[i] = '*';
     ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + 10, theme_text_primary(), dots);
 
-    if (pin_error[0] != '\0') {
-        ghost_text(phone, top + UI_POPUP_HINT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X, theme_border(), pin_error);
+    const char *err = NULL;
+    char live_err[32];
+    if (pin_purpose == 0 || pin_purpose == 1) {
+        if (!pin_service_ready()) {
+            err = "STORAGE UNAVAILABLE";
+        } else {
+            int lockout = pin_service_lockout_remaining_sec();
+            if (lockout > 0) {
+                snprintf(live_err, sizeof(live_err), "LOCKED %ds", lockout);
+                err = live_err;
+            } else {
+                if (strncmp(pin_error, "LOCKED ", 7) == 0) pin_error[0] = '\0';
+                if (pin_error[0]) err = pin_error;
+            }
+        }
+    } else if (pin_error[0]) {
+        err = pin_error;
+    }
+    if (err) {
+        ghost_text(phone, top + UI_POPUP_HINT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
+                   theme_destruct_text(), err);
     }
 
-    ghost_softkeys(phone, "[Cancel]", "[OK]");
+    ghost_softkeys(phone, "[Cancel]", "");
 }
 
 static void draw_wipe_confirm(struct ncplane *phone) {
-    ghost_text(phone, CONTENT_START_ROW, CONTENT_COL, theme_text_primary(), "WIPE PRIVATE DATA");
-    ghost_text(phone, CONTENT_START_ROW + 1, CONTENT_COL, theme_text_muted(), "Contacts, SMS, calls");
-    ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "Settings and PIN");
-    ghost_text(phone, CONTENT_START_ROW + 5, CONTENT_COL, theme_text_primary(),
-               s_wipe_yes ? "Cancel   > ERASE" : "> Cancel   Erase");
-    ghost_softkeys(phone, "[Back]", "[Select]");
+    bh_header(phone, "WIPE PRIVATE DATA");
+    ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "Notes, media, calls, SMS");
+    ghost_text(phone, CONTENT_START_ROW + 3, CONTENT_COL, theme_text_muted(), "Contacts, Settings and PIN");
+    ghost_text(phone, CONTENT_START_ROW + 6, CONTENT_COL, theme_destruct_text(), "[A] YES");
+    ghost_text(phone, CONTENT_START_ROW + 6, CONTENT_COL + 11, theme_text_muted(), "[Q] NO");
+    ghost_softkeys(phone, NULL, NULL);
 }
 
 /* Shown when the wipe stopped partway, so the user never assumes a clean
  * wipe that half-happened. */
 static void draw_wipe_result(struct ncplane *phone) {
-    unsigned rows, cols;
-    ncplane_dim_yx(phone, &rows, &cols);
-
-    int w = SETTINGS_PIN_POPUP_WIDTH;
-    int h = SETTINGS_PIN_POPUP_HEIGHT;
-    int top = ((int)rows - h) / 2;
-    int left = ((int)cols - w) / 2;
-    if (top < UI_POPUP_MIN_TOP) top = UI_POPUP_MIN_TOP;
-    if (left < UI_POPUP_MIN_LEFT) left = UI_POPUP_MIN_LEFT;
-
-    ghost_fill_rect(phone, top, left, h, w, ' ', theme_text_primary(), theme_bg());
+    int top = 0, left = 0;
+    ghost_popup_box(phone, SETTINGS_PIN_POPUP_WIDTH, SETTINGS_PIN_POPUP_HEIGHT, &top, &left);
     ghost_text(phone, top + UI_POPUP_TITLE_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
                theme_text_primary(), "WIPE INCOMPLETE");
     ghost_text(phone, top + UI_POPUP_INPUT_ROW_OFFSET, left + UI_POPUP_TEXT_INSET_X,
@@ -294,7 +364,6 @@ void screen_settings_draw(struct ncplane *phone) {
         case SETT_MODE_INFO:         draw_info(phone); break;
         case SETT_MODE_CONNECTIVITY: draw_connectivity(phone); break;
         case SETT_MODE_PIN_ENTRY:
-        case SETT_MODE_PIN_CHANGE:
             draw_security(phone);
             draw_pin_entry(phone);
             break;
@@ -302,7 +371,6 @@ void screen_settings_draw(struct ncplane *phone) {
             ghost_confirm_popup(phone, s_poweroff_error ? "SAVE FAILED; RETRY?" : "POWER OFF?", 1);
             break;
         case SETT_MODE_WIPE_CONFIRM:
-            draw_security(phone);
             draw_wipe_confirm(phone);
             break;
         case SETT_MODE_WIPE_RESULT:
@@ -315,7 +383,7 @@ void screen_settings_draw(struct ncplane *phone) {
 static screen_id handle_pin_input(uint32_t key) {
     switch (key) {
         case KEY_SOFT_LEFT_ACTION:          /* Q = cancel */
-            reset_pin_entry();
+            reset_all_pin_state();
             mode = SETT_MODE_SECURITY;
             return SCREEN_SETTINGS;
         case KEY_ACTION_SECONDARY:          /* D = backspace */
@@ -329,6 +397,7 @@ static screen_id handle_pin_input(uint32_t key) {
             return SCREEN_SETTINGS;
         default:
             if (key >= '0' && key <= '9') {
+                pin_error[0] = '\0';
                 if (pin_len < 4) {
                     pin_buf[pin_len++] = (char)key;
                     pin_buf[pin_len] = '\0';
@@ -337,16 +406,11 @@ static screen_id handle_pin_input(uint32_t key) {
                     if (pin_purpose == 0) {
                         if (pin_service_verify(pin_buf)) {
                             reset_pin_entry();
-                            s_wipe_yes = 0;
                             mode = SETT_MODE_WIPE_CONFIRM;
                         } else {
-                            int lockout = pin_service_lockout_remaining_sec();
-                            if (lockout > 0)
-                                snprintf(pin_error, sizeof(pin_error), "LOCKED %ds", lockout);
-                            else
-                                snprintf(pin_error, sizeof(pin_error), "WRONG PIN");
+                            pin_format_failure(pin_error, sizeof(pin_error));
+                            OPENSSL_cleanse(pin_buf, sizeof(pin_buf));
                             pin_len = 0;
-                            pin_buf[0] = '\0';
                         }
                     } else if (pin_purpose == 1) {
                         if (pin_service_verify(pin_buf)) {
@@ -354,13 +418,9 @@ static screen_id handle_pin_input(uint32_t key) {
                             reset_pin_entry();
                             pin_purpose = 2;
                         } else {
-                            int lockout = pin_service_lockout_remaining_sec();
-                            if (lockout > 0)
-                                snprintf(pin_error, sizeof(pin_error), "LOCKED %ds", lockout);
-                            else
-                                snprintf(pin_error, sizeof(pin_error), "WRONG PIN");
+                            pin_format_failure(pin_error, sizeof(pin_error));
+                            OPENSSL_cleanse(pin_buf, sizeof(pin_buf));
                             pin_len = 0;
-                            pin_buf[0] = '\0';
                         }
                     } else if (pin_purpose == 2) {
                         memcpy(pin_new_buf, pin_buf, 5);
@@ -370,17 +430,17 @@ static screen_id handle_pin_input(uint32_t key) {
                         if (strcmp(pin_buf, pin_new_buf) == 0) {
                             if (pin_service_update(pin_old_buf, pin_new_buf) != 0) {
                                 snprintf(pin_error, sizeof(pin_error), "PIN SAVE FAILED");
-                                pin_len = 0; pin_buf[0] = '\0';
+                                OPENSSL_cleanse(pin_buf, sizeof(pin_buf));
+                                pin_len = 0;
                                 return SCREEN_SETTINGS;
                             }
-                            memset(pin_old_buf, 0, sizeof(pin_old_buf));
-                            memset(pin_new_buf, 0, sizeof(pin_new_buf));
-                            reset_pin_entry();
+                            reset_all_pin_state();
                             mode = SETT_MODE_SECURITY;
                         } else {
                             snprintf(pin_error, sizeof(pin_error), "PINS DON'T MATCH");
+                            OPENSSL_cleanse(pin_buf, sizeof(pin_buf));
+                            OPENSSL_cleanse(pin_new_buf, sizeof(pin_new_buf));
                             pin_len = 0;
-                            pin_buf[0] = '\0';
                             pin_purpose = 2;
                         }
                     }
@@ -390,16 +450,22 @@ static screen_id handle_pin_input(uint32_t key) {
     }
 }
 
+static int next_timeout_step(int cur) {
+    for (int i = 0; i < TIMEOUT_STEP_COUNT; i++) {
+        if (TIMEOUT_STEPS[i] > cur) return TIMEOUT_STEPS[i];
+    }
+    return TIMEOUT_STEPS[0];
+}
+
 screen_id screen_settings_input(uint32_t key) {
     if (mode == SETT_MODE_POWEROFF_CONFIRM) {
-        if (key == KEY_ACTION_PRIMARY || key == KEY_SOFT_RIGHT_ACTION || key == NCKEY_ENTER)
+        if (key == KEY_ACTION_PRIMARY || key == NCKEY_ENTER || key == '\n')
             s_poweroff_requested = 1;
         if (key == KEY_SOFT_LEFT_ACTION) mode = SETT_MODE_MAIN;
         return SCREEN_SETTINGS;
     }
 
-
-    if (mode == SETT_MODE_PIN_ENTRY || mode == SETT_MODE_PIN_CHANGE) {
+    if (mode == SETT_MODE_PIN_ENTRY) {
         return handle_pin_input(key);
     }
 
@@ -421,30 +487,16 @@ screen_id screen_settings_input(uint32_t key) {
 
     if (mode == SETT_MODE_WIPE_CONFIRM) {
         switch (key) {
-            case NCKEY_LEFT:
-            case NCKEY_UP:
-                s_wipe_yes = 0;
-                return SCREEN_SETTINGS;
-            case NCKEY_RIGHT:
-            case NCKEY_DOWN:
-                s_wipe_yes = 1;
-                return SCREEN_SETTINGS;
             case NCKEY_ENTER:
             case '\n':
-            case KEY_SOFT_RIGHT_ACTION:
-            case KEY_ACTION_PRIMARY:         /* A = confirm the highlighted choice */
-                if (s_wipe_yes) {
-                    s_wipe_failed = (wipe_phone_data() == 0);
-                    if (s_wipe_failed) {
-                        mode = SETT_MODE_WIPE_RESULT;
-                        return SCREEN_SETTINGS;
-                    }
-                    mode = SETT_MODE_MAIN;
-                    s_selected = 0;
-                    return SCREEN_HOME;
+            case KEY_ACTION_PRIMARY:         /* A = confirm wipe */
+                if (wipe_phone_data() == 0) {
+                    mode = SETT_MODE_WIPE_RESULT;
+                    return SCREEN_SETTINGS;
                 }
-                mode = SETT_MODE_SECURITY;
-                return SCREEN_SETTINGS;
+                mode = SETT_MODE_MAIN;
+                s_selected = 0;
+                return SCREEN_HOME;
             case KEY_SOFT_LEFT_ACTION:       /* Q = cancel */
                 mode = SETT_MODE_SECURITY;
                 return SCREEN_SETTINGS;
@@ -455,17 +507,32 @@ screen_id screen_settings_input(uint32_t key) {
 
     if (mode == SETT_MODE_APPEARANCE) {
         switch (key) {
+            case NCKEY_UP:
+                if (s_sub_selected > 0) s_sub_selected--;
+                return SCREEN_SETTINGS;
+            case NCKEY_DOWN:
+                if (s_sub_selected < 1) s_sub_selected++;
+                return SCREEN_SETTINGS;
             case NCKEY_ENTER:
             case '\n':
             case KEY_SOFT_RIGHT_ACTION:      /* E = select / toggle */
             case KEY_ACTION_PRIMARY:         /* A = select / toggle */
-                settings_service_toggle_by_key(SETTINGS_KEY_NIGHT_MODE);
-                theme_service_sync_from_settings();
+                if (s_sub_selected == 0) {
+                    settings_service_toggle_by_key(SETTINGS_KEY_NIGHT_MODE);
+                    theme_service_sync_from_settings();
+                } else {
+                    int cur = settings_service_get_timeout_sec();
+                    settings_service_set_timeout_sec(next_timeout_step(cur));
+                }
                 return SCREEN_SETTINGS;
             case KEY_ACTION_SECONDARY:       /* D = reset to default */
-                settings_service_set_bool(SETTINGS_KEY_NIGHT_MODE,
-                                          SETTINGS_DEFAULT_NIGHT_MODE);
-                theme_service_sync_from_settings();
+                if (s_sub_selected == 0) {
+                    settings_service_set_bool(SETTINGS_KEY_NIGHT_MODE,
+                                              SETTINGS_DEFAULT_NIGHT_MODE);
+                    theme_service_sync_from_settings();
+                } else {
+                    settings_service_set_timeout_sec(SETTINGS_DEFAULT_TIMEOUT_SEC);
+                }
                 return SCREEN_SETTINGS;
             case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
                 mode = SETT_MODE_MAIN;
@@ -492,20 +559,13 @@ screen_id screen_settings_input(uint32_t key) {
                     settings_service_toggle_by_key(SETTINGS_KEY_HAND_WHITE);
                     theme_service_sync_from_settings();
                 } else if (s_sub_selected == SEC_WHITE_WIPE) {
-                    reset_pin_entry();
+                    reset_all_pin_state();
                     pin_purpose = 0;
                     mode = SETT_MODE_PIN_ENTRY;
                 } else if (s_sub_selected == SEC_UPDATE_PIN) {
-                    reset_pin_entry();
+                    reset_all_pin_state();
                     pin_purpose = 1;
-                    mode = SETT_MODE_PIN_CHANGE;
-                }
-                return SCREEN_SETTINGS;
-            case KEY_ACTION_SECONDARY:       /* D = reset to default (where applicable) */
-                if (s_sub_selected == SEC_HAND_WHITE) {
-                    settings_service_set_bool(SETTINGS_KEY_HAND_WHITE,
-                                              SETTINGS_DEFAULT_HAND_WHITE);
-                    theme_service_sync_from_settings();
+                    mode = SETT_MODE_PIN_ENTRY;
                 }
                 return SCREEN_SETTINGS;
             case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
@@ -518,18 +578,26 @@ screen_id screen_settings_input(uint32_t key) {
     }
 
     if (mode == SETT_MODE_CONNECTIVITY) {
+        screen_id sub_ids[MAX_SUBMENU_ITEMS];
+        const bh_screen_t *sub_descs[MAX_SUBMENU_ITEMS];
+        int count = bh_screens_for_mount(BH_MOUNT_SETTINGS_SUBMENU, sub_ids, sub_descs, MAX_SUBMENU_ITEMS);
         switch (key) {
+            case NCKEY_UP:
+                if (s_sub_selected > 0) s_sub_selected--;
+                return SCREEN_SETTINGS;
+            case NCKEY_DOWN:
+                if (s_sub_selected < count - 1) s_sub_selected++;
+                return SCREEN_SETTINGS;
             case NCKEY_ENTER:
             case '\n':
             case KEY_SOFT_RIGHT_ACTION:
             case KEY_ACTION_PRIMARY:
-#ifdef BLACKHAND_BT
-                return SCREEN_BLUETOOTH;   /* its Q comes back here */
-#else
+                if (count > 0 && s_sub_selected >= 0 && s_sub_selected < count)
+                    return sub_ids[s_sub_selected];
                 return SCREEN_SETTINGS;
-#endif
             case KEY_SOFT_LEFT_ACTION:
                 mode = SETT_MODE_MAIN;
+                s_sub_selected = 0;
                 return SCREEN_SETTINGS;
             default:
                 return SCREEN_SETTINGS;
@@ -537,43 +605,37 @@ screen_id screen_settings_input(uint32_t key) {
     }
 
     if (mode == SETT_MODE_INFO) {
-        switch (key) {
-            case KEY_SOFT_LEFT_ACTION:
-            case KEY_SOFT_RIGHT_ACTION:
-            case KEY_ACTION_SECONDARY:
-                mode = SETT_MODE_MAIN;
-                return SCREEN_SETTINGS;
-            default:
-                return SCREEN_SETTINGS;
+        if (key == KEY_SOFT_LEFT_ACTION) {
+            mode = SETT_MODE_MAIN;
         }
+        return SCREEN_SETTINGS;
     }
+
+    main_item_t items[8];
+    int count = build_main_items(items, 8);
+    if (s_selected < 0) s_selected = 0;
+    if (s_selected >= count) s_selected = count - 1;
 
     switch (key) {
         case NCKEY_UP:
             if (s_selected > 0) s_selected--;
             return SCREEN_SETTINGS;
         case NCKEY_DOWN:
-            if (s_selected < MAIN_ITEM_COUNT - 1) s_selected++;
+            if (s_selected < count - 1) s_selected++;
             return SCREEN_SETTINGS;
         case NCKEY_ENTER:
         case '\n':
         case KEY_SOFT_RIGHT_ACTION:      /* E = enter submenu */
         case KEY_ACTION_PRIMARY:         /* A = select */
             s_sub_selected = 0;
-            mode = main_items[s_selected].mode;
+            mode = items[s_selected].mode;
             s_poweroff_error = 0;
             return SCREEN_SETTINGS;
         case KEY_SOFT_LEFT_ACTION:       /* Q = back a level (to Home) */
             return SCREEN_HOME;
-        /* D = "reset to default" has no target on the top menu, so it does
-         * nothing here (spec: "where applicable"). */
         default:
             return SCREEN_SETTINGS;
     }
-}
-
-int screen_settings_is_pin_entry_mode(void) {
-    return (mode == SETT_MODE_PIN_ENTRY || mode == SETT_MODE_PIN_CHANGE) ? 1 : 0;
 }
 
 int screen_settings_take_poweroff_request(void) {

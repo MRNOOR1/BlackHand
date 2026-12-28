@@ -1,14 +1,17 @@
 #ifndef BH_SKIN_H
 #define BH_SKIN_H
-/* The pieces every screen draws with: status strip, divider, footer, list
- * rows and the two action cells, all in the theme's colours. */
+/* The pieces every screen draws with: status strip, divider, header, footer,
+ * list rows and the two action cells, all in the theme's colours. */
 #include <notcurses/notcurses.h>
 
 /* Signal, clock and battery on STATUS_ROW. */
-void bh_status_strip(struct ncplane *n, int tick);
+void bh_status_strip(struct ncplane *n);
 
-/* The rule under the status strip. */
+/* A horizontal rule across the content width. */
 void bh_divider(struct ncplane *n, int row);
+
+/* Screen title at CONTENT_START_ROW and muted rule on CONTENT_START_ROW + 1. */
+void bh_header(struct ncplane *n, const char *title);
 
 /* The rule and wordmark at the bottom. */
 void bh_footer(struct ncplane *n);

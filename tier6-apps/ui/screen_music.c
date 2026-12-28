@@ -1,28 +1,33 @@
-/* Music: the tracks in /data/media/music, and what plays. The audio daemon
- * plays them through the earphones; the screen asks it once a second.
- *   W/S move, A or E play (or pause/resume the one playing), D stop, Q home:
- *   the music goes on. */
+/* Music: the folders and tracks in /data/media/music, and what plays. The
+ * audio daemon plays them through the earphones; the screen asks it once a
+ * second.
+ *   W/S move, A or E open a folder or play (or pause/resume the one playing),
+ *   D stop, Back up out of a folder, then home: the music goes on. */
 #include <notcurses/notcurses.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
-#include "apps.h"
+#include "ui.h"
 #include "bh_skin.h"
 #include "config.h"
 #include "draw_utils.h"
 #include "ipc.h"
 #include "services/theme_service.h"
 
+/* This screen's id, given when it registers with the UI below. */
+static screen_id s_self;
+
 #define MAX_TRACKS 150   /* as many as the daemon lists */
 #define LIST_ROW (CONTENT_START_ROW + 2)
 
-static char s_tracks[MAX_TRACKS][121];
+static char s_tracks[MAX_TRACKS][121];   /* a folder ends in '/' */
+static char s_folder[121];               /* the folder open, "" for the top */
 static int s_count, s_loaded, s_reachable;
-static int s_selected, s_top;
+static int s_selected, s_top, s_outer_selected;
 static int s_playing, s_paused, s_elapsed_ms, s_volume;
-static char s_now[121], s_error[32];   /* the music track playing, why it stopped */
+static char s_now[121], s_now_folder[121], s_error[32];   /* what plays, why it stopped */
 static long s_last_poll_ms = -1000000;
 
 static long now_ms(void) {
@@ -37,7 +42,9 @@ static void copy(char *out, size_t size, cJSON *s) {
 
 static void poll_daemon(void) {
     if (!s_loaded) {
-        cJSON *r = ipc_call("audio", "music.list", NULL, NULL), *t;
+        cJSON *p = NULL, *t;
+        if (s_folder[0]) cJSON_AddStringToObject(p = cJSON_CreateObject(), "folder", s_folder);
+        cJSON *r = ipc_call("audio", "music.list", p, NULL);
         s_count = 0;
         cJSON_ArrayForEach(t, r)
             if (s_count < MAX_TRACKS) copy(s_tracks[s_count++], sizeof(s_tracks[0]), t);
@@ -53,14 +60,25 @@ static void poll_daemon(void) {
     s_volume = (int)cJSON_GetNumberValue(cJSON_GetObjectItem(r, "volume"));
     const char *dir = cJSON_GetStringValue(cJSON_GetObjectItem(r, "dir"));
     copy(s_now, sizeof(s_now), dir && !strcmp(dir, "music") ? cJSON_GetObjectItem(r, "name") : NULL);
+    copy(s_now_folder, sizeof(s_now_folder), cJSON_GetObjectItem(r, "folder"));
     copy(s_error, sizeof(s_error), cJSON_GetObjectItem(r, "error"));
     cJSON_Delete(r);
     s_last_poll_ms = now_ms();
 }
 
-/* A name without its extension, cut to `max` UTF-8 characters. */
+static int is_folder(const char *entry) {
+    return entry[0] && entry[strlen(entry) - 1] == '/';
+}
+
+/* The track playing is this entry of the list shown. */
+static int is_now(const char *entry) {
+    return s_now[0] && !strcmp(entry, s_now) && !strcmp(s_folder, s_now_folder);
+}
+
+/* A track's name without its extension (a folder keeps its '/'), cut to
+   `max` UTF-8 characters. */
 static void fit(char *out, size_t size, const char *s, int max) {
-    size_t end = strlen(s) > 4 ? strlen(s) - 4 : strlen(s), i = 0;
+    size_t end = strlen(s) > 4 && !is_folder(s) ? strlen(s) - 4 : strlen(s), i = 0;
     int chars = 0;
     while (i < end && i + 1 < size) {
         if (((unsigned char)s[i] & 0xC0) != 0x80 && chars++ == max) break;
@@ -70,7 +88,7 @@ static void fit(char *out, size_t size, const char *s, int max) {
     out[i] = '\0';
 }
 
-void screen_music_draw(struct ncplane *phone) {
+static void screen_music_draw(struct ncplane *phone) {
     if (now_ms() - s_last_poll_ms >= 1000) poll_daemon();
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
@@ -79,7 +97,10 @@ void screen_music_draw(struct ncplane *phone) {
 
     ncplane_set_fg_rgb(phone, theme_text_primary());
     ncplane_set_bg_rgb(phone, theme_bg());
-    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, "MUSIC");
+    char folder[122], title[122];
+    snprintf(folder, sizeof(folder), "%s/", s_folder);   /* the '/' keeps fit off the end */
+    fit(title, sizeof(title), folder, width);
+    ncplane_putstr_yx(phone, CONTENT_START_ROW, CONTENT_COL, s_folder[0] ? title : "MUSIC");
     const char *rule = theme_rule_glyph();
     ghost_hline(phone, CONTENT_START_ROW + 1, CONTENT_COL, width, (rule && rule[0]) ? rule : "-",
                 theme_text_muted());
@@ -101,7 +122,7 @@ void screen_music_draw(struct ncplane *phone) {
     if (s_selected < s_top) s_top = s_selected;
     if (s_selected >= s_top + visible) s_top = s_selected - visible + 1;
     for (int i = s_top; i < s_count && LIST_ROW + i - s_top < bottom - 1; i++) {
-        const char *mark = strcmp(s_tracks[i], s_now) ? "" : s_paused ? "||" : ">>";
+        const char *mark = !is_now(s_tracks[i]) ? "" : s_paused ? "||" : ">>";
         char name[121];
         fit(name, sizeof(name), s_tracks[i], width - 6);
         bh_list_item(phone, LIST_ROW + i - s_top, CONTENT_COL, width, name, mark, i == s_selected);
@@ -113,14 +134,21 @@ void screen_music_draw(struct ncplane *phone) {
     else
         snprintf(line, sizeof(line), "%s", s_error);
     ghost_text(phone, bottom - 1, CONTENT_COL, s_now[0] ? theme_text_muted() : theme_destruct_text(), line);
-    ghost_softkeys(phone, "[Back]", s_now[0] && !strcmp(s_tracks[s_selected], s_now)
-                                       ? (s_paused ? "[Play]" : "[Pause]") : "[Play]");
+    ghost_softkeys(phone, "[Back]", is_folder(s_tracks[s_selected]) ? "[Open]"
+                                    : is_now(s_tracks[s_selected]) ? (s_paused ? "[Play]" : "[Pause]")
+                                    : "[Play]");
 }
 
-screen_id screen_music_input(uint32_t key) {
+static screen_id screen_music_input(uint32_t key) {
     switch (key) {
     case KEY_SOFT_LEFT_ACTION:
         s_loaded = 0;   /* listed again when opened: files come by scp */
+        if (s_folder[0]) {
+            s_folder[0] = '\0';
+            s_selected = s_outer_selected;
+            s_last_poll_ms = -1000000;
+            break;
+        }
         return SCREEN_HOME;
     case NCKEY_UP:
         if (s_selected > 0) s_selected--;
@@ -130,11 +158,18 @@ screen_id screen_music_input(uint32_t key) {
         break;
     case KEY_ACTION_PRIMARY: case KEY_SOFT_RIGHT_ACTION: case NCKEY_ENTER: case '\n':
         if (!s_count) break;
-        if (s_now[0] && !strcmp(s_tracks[s_selected], s_now)) {
+        if (is_folder(s_tracks[s_selected])) {
+            snprintf(s_folder, sizeof(s_folder), "%.*s", (int)strlen(s_tracks[s_selected]) - 1,
+                     s_tracks[s_selected]);
+            s_outer_selected = s_selected;
+            s_selected = s_top = 0;
+            s_loaded = 0;
+        } else if (is_now(s_tracks[s_selected])) {
             cJSON_Delete(ipc_call("audio", s_paused ? "play_resume" : "play_pause", NULL, NULL));
         } else {
             cJSON *p = cJSON_CreateObject();
             cJSON_AddStringToObject(p, "name", s_tracks[s_selected]);
+            if (s_folder[0]) cJSON_AddStringToObject(p, "folder", s_folder);
             cJSON_Delete(ipc_call("audio", "music.play", p, NULL));
         }
         s_last_poll_ms = -1000000;
@@ -144,5 +179,17 @@ screen_id screen_music_input(uint32_t key) {
         s_last_poll_ms = -1000000;
         break;
     }
-    return SCREEN_MUSIC;
+    return s_self;
+}
+
+static const bh_screen_t s_screen = {
+    .name  = "MUSIC",
+    .order = 50,
+    .mount = BH_MOUNT_HOME_MENU,
+    .draw  = screen_music_draw,
+    .input = screen_music_input,
+};
+
+__attribute__((constructor)) static void register_screen(void) {
+    s_self = bh_register_screen(&s_screen);
 }

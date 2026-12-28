@@ -19,7 +19,7 @@ Realities G2 glasses talk Bluetooth Low Energy, which BlueZ supports as it is.
 | `S50-bluetooth` | loads `hci_uart` (no udev), makes `/run/dbus` and the machine id |
 | `services.conf` | `dbus-daemon`, `bluetoothd`, `bluealsa` (A2DP out, HFP gateway for the earphones' microphone), `blackhand-bt` |
 | `blackhand-bt/` | the UI's Bluetooth on `/run/bh-bt.sock`, talking to `bluetoothd` over D-Bus (GIO) |
-| `ui/` | the Bluetooth screen, compiled into the tier 4 UI (`BT_UI_DIR`, `BLACKHAND_BT`) |
+| `ui/` | the Bluetooth screen; `module.cmake` compiles it into the tier 4 UI, where it registers under Settings > Connectivity |
 
 The chip is on UART0, inside the CM4 (GPIO30–33); the CM4's device tree already
 enables it. The serial console stays on the mini UART (`ttyS0`, P1).
@@ -85,7 +85,10 @@ Runs tiers 1–4 first, then:
 | Kept | `ssh root@<ip> reboot`, earphones on | they reconnect, or A on them in MY DEVICES connects without pairing again |
 | Off is kept | Bluetooth OFF on the screen, `ssh root@<ip> reboot` | the screen shows OFF; `bluetoothctl show`: `Powered: no` |
 | Forget | D on them, A | they leave MY DEVICES; connecting pairs again |
-| Microphone | `ssh root@<ip> 'arecord -D bluealsa:PROFILE=sco -f S16_LE -r 8000 -d 5 /tmp/m.wav'`, speak, then `aplay -D plug:bluealsa /tmp/m.wav` | your voice back |
+| Microphone | `ssh root@<ip> 'arecord -D bluealsa:PROFILE=sco -f S16_LE -r 8000 -d 5 /tmp/m.wav'`, speak, then `aplay -D plug:bluealsa /tmp/m.wav` | your voice back, 5 s (about 80,000 bytes) |
+
+When a link drops, `btmon -w /tmp/bt.btsnoop` records what the earphones and the
+chip said; copy the file off and open it in Wireshark.
 
 ## Known issues
 - The earphones' microphone (HFP) is unproven on this board. It needs the chip

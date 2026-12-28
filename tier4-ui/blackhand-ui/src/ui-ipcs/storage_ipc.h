@@ -13,6 +13,7 @@ int storage_ipc_ping(void);
 /* contacts: a name for a number */
 int storage_ipc_contacts_list(char *buf, int buf_size);
 int storage_ipc_contacts_save(const char *name, const char *number);
+int storage_ipc_contacts_update(const char *original, const char *name, const char *number);
 int storage_ipc_contacts_delete(const char *number);
 
 /* SMS history */
@@ -35,6 +36,3 @@ int storage_ipc_settings_set_str(const char *group, const char *key, const char 
 int storage_ipc_wipe(void);
 
 #endif
-
-
-int storage_ipc_contacts_update(const char *original, const char *name, const char *number);

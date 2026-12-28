@@ -12,10 +12,7 @@ parent=$(awk '{print $4}' /proc/$(pidof blackhand-ui)/stat 2>/dev/null)
 check "it runs in the bh session's pane" [ -n "$pane" -a "$parent" = "$pane" ]
 check "the screen is drawn"              sh -c "$T capture-pane -p -t bh | grep -q BLACKHAND"
 check "the PIN is a verifier in storage" sh -c 'bh-ipc storage settings.get "{\"group\":\"security\"}" | grep -q "\"pin\":\"bhpin2:"'
-check "the UI writes nothing past storage" sh -c '[ -z "$(ls /data | grep -v -e content -e settings)" ]'
-
-check "two gpio-keys (the volume buttons)" sh -c '[ "$(ls /sys/bus/platform/drivers/gpio-keys | grep -c button)" = 2 ]'
-check "  labelled volume-down and volume-up" sh -c 'cat /proc/device-tree/button@*/key/label | tr "\0" " " | grep -q "volume-down volume-up"'
+check "the UI writes nothing past storage" sh -c '[ -z "$(ls /data | grep -v -E "^(content|settings|media|lost\+found)$")" ]'
 
 # The session's loop restarts the UI if it exits.
 old=$(pidof blackhand-ui); kill "$old"

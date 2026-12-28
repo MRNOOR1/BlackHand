@@ -22,6 +22,7 @@ ui
 check "storage down: the phone stays locked"   'see "HAND WHITE MODE"'
 storage
 check "storage up, first boot: unlocked home"  'see "> SETTINGS"'
+check "battery right-aligned on row 1"         '$T capture-pane -p | sed -n "2p" | grep -q "^.\{23\}\[▓▓░\] ║$"'
 
 key e e a                                       # settings > appearance > toggle
 check "dark mode on"                           'see "DARK MODE  *ON"'
@@ -34,20 +35,61 @@ check "dark mode kept after a UI restart"      'see "DARK MODE  *ON"'
 $T kill-server; kill $spid; wait $spid 2>/dev/null; ui; sleep 1; storage
 check "dark mode applied when storage answers late" 'soon "$T capture-pane -e -p | grep -q \"48;2;137;109;64m\""'
 
-key e s e a                                     # settings > security > hand white
+key e
+check "settings main shows Night: ON"          'see "Night: ON"'
+key s e a                                       # settings > security > hand white
 check "lock: HAND WHITE MODE"                  'see "HAND WHITE MODE"'
-key q e 1 2 3 4
+key q
+check "Q arms unlock: PRESS E NOW"             'see "PRESS E NOW"'
+sleep 2.2
+check "exit arm expires after 2s"              'see "Q THEN E TO EXIT"'
+key q e
+check "PIN prompt shows ---- and [Cancel]"     'see "[-]---" && see "\[Cancel\]"'
+key 1 2 3 4
 check "a wrong PIN is refused"                 'see "WRONG PIN"'
 key 0 0 0 0
 check "0000 unlocks"                           'see "> SETTINGS"'
 check "only the PIN's verifier is stored"      'grep -q "\"pin\":\"bhpin2:20000:" $DATA/settings/security.json && ! grep -q "\"pin\":\"0000\"" $DATA/settings/security.json'
 
-key e s e s a 0 0 0 0 s a                       # security > white wipe > PIN > ERASE
+# Set screen timeout to 15s and verify auto-lock resets UPDATE PIN (step 2) and WIPE CONFIRM.
+key e e s a a a a
+check "timeout cycled to 15s"                  'see "TIMEOUT.*15s" && grep -q "\"timeout_sec\":15" $DATA/settings/appearance.json'
+key q s a s s a                                 # settings > security > update PIN
+soon '$T capture-pane -p | grep -q "CURRENT PIN"'
+key 0 0 0 0
+soon '$T capture-pane -p | grep -q "NEW PIN"'
+key 1 2
+sleep 16
+check "auto-lock engages in UPDATE PIN step 2" 'see "HAND WHITE MODE"'
+key q e 0 0 0 0
+key e
+check "re-entering settings after UPDATE PIN lock lands at root" 'see "APPEARANCE" && see "SECURITY" && ! ($T capture-pane -p | grep -qE "NEW PIN|CURRENT PIN|CONFIRM PIN|WIPE")'
+
+key s e s a 0 0 0 0                             # security > white wipe > PIN -> WIPE CONFIRM
+soon '$T capture-pane -p | grep -q "WIPE PRIVATE DATA"'
+sleep 16
+check "auto-lock engages in WIPE CONFIRM"      'see "HAND WHITE MODE"'
+key q e 0 0 0 0
+key e
+check "re-entering settings after WIPE CONFIRM lock lands at root" 'see "APPEARANCE" && see "SECURITY" && ! ($T capture-pane -p | grep -qE "WIPE PRIVATE DATA|\[A\] YES")'
+key s e a                                       # re-lock before corrupt appearance test
+soon '$T capture-pane -p | grep -q "HAND WHITE MODE"'
+
+# Corrupt appearance.json must never prevent loading/unlocking security.json.
+printf '{corrupt' > "$DATA/settings/appearance.json"
+$T kill-server; ui
+check "corrupt appearance: starts locked"      'see "HAND WHITE MODE"'
+key q e 0 0 0 0
+check "corrupt appearance: 0000 still unlocks" 'see "> SETTINGS"'
+
+key e s e s a 0 0 0 0                           # security > white wipe > PIN
+check "wipe confirm clear & lists Notes/media" 'see "Notes, media, calls, SMS" && see "Settings and PIN" && see "\[A\] YES" && see "\[Q\] NO" && ! ($T capture-pane -p | grep -qE "WHITE WIPE|HAND WHITE|UPDATE PIN|OPEN")'
+key a                                           # confirm wipe with A
 check "factory wipe goes home"                 'see "> SETTINGS"'
-check "  and storage is back to defaults"      'grep -q "\"night_mode\":false" $DATA/settings/appearance.json && [ -z "$(ls $DATA/content/contacts)" ]'
-check "the UI writes nothing past storage"     '[ -z "$(ls $DATA | grep -v -e content -e settings)" ]'
+check "  and storage is back to defaults"      'grep -q "\"night_mode\":false" $DATA/settings/appearance.json && grep -q "\"timeout_sec\":60" $DATA/settings/appearance.json && [ -z "$(ls $DATA/content/contacts)" ]'
+check "the UI writes nothing past storage"     '[ -z "$(ls $DATA | grep -v -E "^(content|settings)$")" ]'
 
 $T kill-server
 kill $spid 2>/dev/null; wait $spid 2>/dev/null
-[ "$fail" -eq 0 ] && echo "PASS: UI on real storage: fail-closed lock, settings, restart, PIN, wipe"
+[ "$fail" -eq 0 ] && echo "PASS: UI on real storage: fail-closed lock, settings, restart, PIN, auto-lock, wipe"
 exit "$fail"

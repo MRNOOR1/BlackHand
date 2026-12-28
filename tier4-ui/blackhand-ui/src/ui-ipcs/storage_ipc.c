@@ -5,88 +5,45 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define STORAGE_SOCK  IPC_RUN_DIR "/bh-storage.sock"
-#define RESP_SIZE     32768
-
-/* ── internals ───────────────────────────────────────────────────────────── */
-
-/* Build {"jsonrpc":"2.0","method":M,"params":P,"id":1} into req_out; P owned. */
-static int rpc(const char *method, cJSON *params /* may be NULL */,
-               char *req_out, size_t req_sz)
+static int call_ok(const char *method, cJSON *params)
 {
-    cJSON *req = cJSON_CreateObject();
-    cJSON_AddStringToObject(req, "jsonrpc", "2.0");
-    cJSON_AddStringToObject(req, "method", method);
-    if (params) cJSON_AddItemToObject(req, "params", params);
-    cJSON_AddNumberToObject(req, "id", 1);
-    char *str = cJSON_PrintUnformatted(req);
-    cJSON_Delete(req);
-    if (!str) return -1;
-    int rc = ((size_t)snprintf(req_out, req_sz, "%s", str) < req_sz) ? 0 : -1;
-    free(str);
-    return rc;
+    int err;
+    cJSON_Delete(ipc_call("storage", method, params, &err));
+    return err == IPC_OK ? 0 : -1;
 }
 
-/*
- * Send req; expect {"result": <array>}; copy array JSON into buf.
- *
- * Returns 0 on success, -1 on transport/parse failure (daemon unreachable
- * or sent garbage), -2 when the daemon replied with an explicit
- * {"error":...} — for contacts.list/history.sms_list/history.calls_list
- * that means "file present but unreadable", which callers must not treat
- * the same as -1/empty (see storage_service.c's corrupt-file-reads note).
- */
-static int request_array(const char *req, char *buf, int buf_size)
+static int call_array(const char *method, cJSON *params, char *buf, int buf_size)
 {
-    char resp[RESP_SIZE];
-    if (ipc_request(STORAGE_SOCK, req, resp, sizeof(resp)) != IPC_OK) return -1;
-    cJSON *root = cJSON_Parse(resp);
-    if (!root) return -1;
-    if (cJSON_GetObjectItem(root, "error")) { cJSON_Delete(root); return -2; }
-    cJSON *result = cJSON_GetObjectItem(root, "result");
-    if (!cJSON_IsArray(result)) { cJSON_Delete(root); return -1; }
-    char *str = cJSON_PrintUnformatted(result);
+    int err;
+    cJSON *res = ipc_call("storage", method, params, &err);
+    if (!res) return err == IPC_ERR_REMOTE ? -2 : -1;
+
     int rc = -1;
-    if (str && buf && buf_size > 0) {
-        if (strlen(str) < (size_t)buf_size) {
-            memcpy(buf, str, strlen(str) + 1);
-            rc = 0;
-        } else {
-            buf[0] = '\0';
+    if (cJSON_IsArray(res) && buf && buf_size > 0) {
+        char *str = cJSON_PrintUnformatted(res);
+        if (str) {
+            size_t len = strlen(str);
+            if (len < (size_t)buf_size) {
+                memcpy(buf, str, len + 1);
+                rc = 0;
+            } else {
+                buf[0] = '\0';
+            }
+            free(str);
         }
     }
-    free(str);
-    cJSON_Delete(root);
+    cJSON_Delete(res);
     return rc;
 }
-
-/* Send req; success = any "result", no "error". */
-static int request_ok(const char *req)
-{
-    char resp[1024];
-    if (ipc_request(STORAGE_SOCK, req, resp, sizeof(resp)) != IPC_OK) return -1;
-    cJSON *root = cJSON_Parse(resp);
-    if (!root) return -1;
-    int ok = (cJSON_GetObjectItem(root, "result") != NULL) &&
-             (cJSON_GetObjectItem(root, "error")  == NULL);
-    cJSON_Delete(root);
-    return ok ? 0 : -1;
-}
-
-/* ── public API ──────────────────────────────────────────────────────────── */
 
 int storage_ipc_ping(void)
 {
-    char req[128];
-    if (rpc("ping", NULL, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
+    return call_ok("ping", NULL);
 }
 
 int storage_ipc_contacts_list(char *buf, int buf_size)
 {
-    char req[128];
-    if (rpc("contacts.list", NULL, req, sizeof(req)) != 0) return -1;
-    return request_array(req, buf, buf_size);
+    return call_array("contacts.list", NULL, buf, buf_size);
 }
 
 int storage_ipc_contacts_save(const char *name, const char *number)
@@ -95,76 +52,7 @@ int storage_ipc_contacts_save(const char *name, const char *number)
     cJSON *p = cJSON_CreateObject();
     cJSON_AddStringToObject(p, "name", name);
     cJSON_AddStringToObject(p, "number", number);
-    char req[512];
-    if (rpc("contacts.save", p, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
-}
-
-int storage_ipc_contacts_delete(const char *number)
-{
-    if (!number) return -1;
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "number", number);
-    char req[256];
-    if (rpc("contacts.delete", p, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
-}
-
-int storage_ipc_sms_threads(char *buf, int buf_size)
-{
-    char req[128];
-    if (rpc("history.sms_threads", NULL, req, sizeof(req)) != 0) return -1;
-    return request_array(req, buf, buf_size);
-}
-
-int storage_ipc_sms_list(const char *number, char *buf, int buf_size)
-{
-    if (!number) return -1;
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "number", number);
-    char req[256];
-    if (rpc("history.sms_list", p, req, sizeof(req)) != 0) return -1;
-    return request_array(req, buf, buf_size);
-}
-
-int storage_ipc_mark_read(const char *number)
-{
-    if (!number) return -1;
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "number", number);
-    char req[256];
-    if (rpc("history.mark_read", p, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
-}
-
-int storage_ipc_calls_delete_entry(const char *number, double ts)
-{
-    if (!number) return -1;
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "number", number);
-    cJSON_AddNumberToObject(p, "ts", ts);
-    char req[512];
-    if (rpc("history.calls_delete_entry", p, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
-}
-
-int storage_ipc_messages_delete_thread(const char *number)
-{
-    if (!number) return -1;
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "number", number);
-    char req[256];
-    if (rpc("history.messages_delete_thread", p, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
-}
-
-int storage_ipc_calls_recent(int limit, char *buf, int buf_size)
-{
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddNumberToObject(p, "limit", limit > 0 ? limit : 50);
-    char req[256];
-    if (rpc("history.calls_recent", p, req, sizeof(req)) != 0) return -1;
-    return request_array(req, buf, buf_size);
+    return call_ok("contacts.save", p);
 }
 
 int storage_ipc_contacts_update(const char *original, const char *name, const char *number)
@@ -174,9 +62,60 @@ int storage_ipc_contacts_update(const char *original, const char *name, const ch
     cJSON_AddStringToObject(p, "original_number", original);
     cJSON_AddStringToObject(p, "name", name);
     cJSON_AddStringToObject(p, "number", number);
-    char req[1024];
-    if (rpc("contacts.save", p, req, sizeof(req)) != 0) return -1;
-    return request_ok(req);
+    return call_ok("contacts.save", p);
+}
+
+int storage_ipc_contacts_delete(const char *number)
+{
+    if (!number) return -1;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "number", number);
+    return call_ok("contacts.delete", p);
+}
+
+int storage_ipc_sms_threads(char *buf, int buf_size)
+{
+    return call_array("history.sms_threads", NULL, buf, buf_size);
+}
+
+int storage_ipc_sms_list(const char *number, char *buf, int buf_size)
+{
+    if (!number) return -1;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "number", number);
+    return call_array("history.sms_list", p, buf, buf_size);
+}
+
+int storage_ipc_mark_read(const char *number)
+{
+    if (!number) return -1;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "number", number);
+    return call_ok("history.mark_read", p);
+}
+
+int storage_ipc_calls_delete_entry(const char *number, double ts)
+{
+    if (!number) return -1;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "number", number);
+    cJSON_AddNumberToObject(p, "ts", ts);
+    return call_ok("history.calls_delete_entry", p);
+}
+
+int storage_ipc_messages_delete_thread(const char *number)
+{
+    if (!number) return -1;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "number", number);
+    return call_ok("history.messages_delete_thread", p);
+}
+
+int storage_ipc_calls_recent(int limit, char *buf, int buf_size)
+{
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddNumberToObject(p, "limit", limit > 0 ? limit : 50);
+    return call_array("history.calls_recent", p, buf, buf_size);
 }
 
 /* settings.get returns the whole group; this takes one string from it. */
@@ -200,14 +139,10 @@ int storage_ipc_settings_set_str(const char *group, const char *key, const char 
     cJSON_AddStringToObject(p, "group", group);
     cJSON_AddStringToObject(p, "key", key);
     cJSON_AddStringToObject(p, "value", value);
-    int err;
-    cJSON_Delete(ipc_call("storage", "settings.set", p, &err));
-    return err == IPC_OK ? 0 : -1;
+    return call_ok("settings.set", p);
 }
 
 int storage_ipc_wipe(void)
 {
-    int err;
-    cJSON_Delete(ipc_call("storage", "storage.wipe", NULL, &err));
-    return err == IPC_OK ? 0 : -1;
+    return call_ok("storage.wipe", NULL);
 }

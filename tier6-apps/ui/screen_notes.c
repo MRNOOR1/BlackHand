@@ -9,13 +9,16 @@
 #include <string.h>
 #include <time.h>
 
-#include "apps.h"
+#include "ui.h"
 #include "bh_skin.h"
 #include "config.h"
 #include "draw_utils.h"
 #include "ipc.h"
 #include "services/multitap_service.h"
 #include "services/theme_service.h"
+
+/* This screen's id, given when it registers with the UI below. */
+static screen_id s_self;
 
 #define MAX_NOTES 100      /* as many as storage keeps */
 #define TEXT_MAX  2000     /* storage's limit, in bytes */
@@ -169,7 +172,7 @@ static void draw_editor(struct ncplane *phone, int bottom, int width) {
     ghost_softkeys(phone, "[Save]", s_mt.uppercase ? "[ABC]" : "[abc]");
 }
 
-void screen_notes_draw(struct ncplane *phone) {
+static void screen_notes_draw(struct ncplane *phone) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
     int bottom = (int)rows - 3;   /* ghost_softkeys draws its rule here */
@@ -225,17 +228,17 @@ static screen_id editor_input(uint32_t key) {
             type_char((char)key);
         }
     }
-    return SCREEN_NOTES;
+    return s_self;
 }
 
-screen_id screen_notes_input(uint32_t key) {
+static screen_id screen_notes_input(uint32_t key) {
     if (s_editing) return editor_input(key);
     if (s_asking_delete) {              /* [A] YES, anything else is no */
         if (key == KEY_ACTION_PRIMARY || key == KEY_SOFT_RIGHT_ACTION || key == NCKEY_ENTER || key == '\n')
             cJSON_Delete(ipc_call("storage", "notes.delete", id_param(s_notes[s_selected - 1].id), NULL));
         s_asking_delete = 0;
         s_loaded = 0;
-        return SCREEN_NOTES;
+        return s_self;
     }
     switch (key) {
     case KEY_SOFT_LEFT_ACTION:
@@ -254,5 +257,17 @@ screen_id screen_notes_input(uint32_t key) {
         s_asking_delete = s_selected > 0;
         break;
     }
-    return SCREEN_NOTES;
+    return s_self;
+}
+
+static const bh_screen_t s_screen = {
+    .name  = "NOTES",
+    .order = 40,
+    .mount = BH_MOUNT_HOME_MENU,
+    .draw  = screen_notes_draw,
+    .input = screen_notes_input,
+};
+
+__attribute__((constructor)) static void register_screen(void) {
+    s_self = bh_register_screen(&s_screen);
 }

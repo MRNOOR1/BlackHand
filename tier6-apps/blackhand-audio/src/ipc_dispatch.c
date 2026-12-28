@@ -3,8 +3,10 @@
  *
  * JSON-RPC methods exposed by this service:
  *   ping            — returns "pong"
- *   music.list      — the tracks in /data/media/music, in play order
- *   music.play      — play one ({"name": "..."}), then the ones after it
+ *   music.list      — the folders ("name/") then the tracks in /data/media/music,
+ *                     or the tracks in one folder ({"folder": "..."})
+ *   music.play      — play one ({"name": "...", "folder": optional}), then
+ *                     the ones after it in that folder
  *   play_pause      — pause current playback (real pause, byte-offset held)
  *   play_resume     — resume from where pause held
  *   play_stop       — stop playback entirely
@@ -17,7 +19,8 @@
  *   status          — returns
  *     { "playing": bool, "paused": bool, "recording": bool,
  *       "elapsed_ms": int, "record_ms": int, "volume": int,
- *       "dir": "music"|"memos"|"", "name": the track, "error": "" or why
+ *       "dir": "music"|"memos"|"", "folder": its folder in music or "",
+ *       "name": the track, "error": "" or why
  *       playing stopped early, e.g. "NO EARPHONES" }
  */
 
@@ -210,19 +213,30 @@ static int param_int(cJSON *req, const char *key, int *out) {
     return 0;
 }
 
+/* Folders ("name/") first, then by name. */
 static int by_name(const void *a, const void *b) {
-    return strcmp(*(char *const *)a, *(char *const *)b);
+    const char *x = *(char *const *)a, *y = *(char *const *)b;
+    int fx = x[strlen(x) - 1] == '/', fy = y[strlen(y) - 1] == '/';
+    return fx != fy ? fy - fx : strcmp(x, y);
 }
 
-/* Names of the tracks in dir, sorted, at most `max`. */
-static cJSON *list_tracks(const char *dir, int max) {
+/* Names of the tracks in dir, and with `folders` its folders as "name/",
+   sorted, at most `max`. */
+static cJSON *list_tracks(const char *dir, int max, int folders) {
     char *names[max];
+    char folder[TRACK_NAME_MAX + 1];
     int n = 0;
     DIR *d = opendir(dir);
     struct dirent *e;
 
-    while (d && n < max && (e = readdir(d)))
-        if (audio_is_track(e->d_name) && (names[n] = strdup(e->d_name))) n++;
+    while (d && n < max && (e = readdir(d))) {
+        if (audio_is_track(e->d_name)) {
+            if ((names[n] = strdup(e->d_name))) n++;
+        } else if (folders && audio_is_folder(e->d_name)) {
+            snprintf(folder, sizeof(folder), "%s/", e->d_name);
+            if ((names[n] = strdup(folder))) n++;
+        }
+    }
     if (d) closedir(d);
     qsort(names, n, sizeof(names[0]), by_name);
     cJSON *list = cJSON_CreateArray();
@@ -236,16 +250,23 @@ static cJSON *list_tracks(const char *dir, int max) {
 /* 150 names of at most 120 bytes fit one reply. The folder is made again
    after a factory wipe, so music can be copied in. */
 static void handle_music_list(int fd, cJSON *req) {
+    const char *folder = param_string(req, "folder");
+    char dir[sizeof(MUSIC_DIR) + TRACK_NAME_MAX + 1];
     mkdir(MEDIA_DIR, 0700);
     mkdir(MUSIC_DIR, 0700);
-    send_result_json(fd, req, list_tracks(MUSIC_DIR, 150));
+    if (folder && !audio_is_folder(folder)) { send_error(fd, "bad folder"); return; }
+    snprintf(dir, sizeof(dir), "%s%s%s", MUSIC_DIR, folder ? "/" : "", folder ? folder : "");
+    send_result_json(fd, req, list_tracks(dir, 150, !folder));
 }
 
 static void handle_music_play(int fd, cJSON *req) {
-    const char *name = param_string(req, "name");
+    const char *name = param_string(req, "name"), *folder = param_string(req, "folder");
+    char dir[sizeof(MUSIC_DIR) + TRACK_NAME_MAX + 1];
     if (!audio_is_track(name)) { send_error(fd, "bad name"); return; }
+    if (folder && !audio_is_folder(folder)) { send_error(fd, "bad folder"); return; }
     if (audio_is_recording()) { send_error(fd, "recording"); return; }
-    if (audio_play(MUSIC_DIR, name) < 0) { send_error(fd, "no earphones"); return; }
+    snprintf(dir, sizeof(dir), "%s%s%s", MUSIC_DIR, folder ? "/" : "", folder ? folder : "");
+    if (audio_play(dir, name) < 0) { send_error(fd, "no earphones"); return; }
     send_result(fd, req, "ok");
 }
 
@@ -287,7 +308,7 @@ static int memo_secs(const char *name) {
 
 /* 100 memos fit one reply easily: their names are dates. */
 static void handle_memo_list(int fd, cJSON *req) {
-    cJSON *names = list_tracks(MEMOS_DIR, 100), *n;
+    cJSON *names = list_tracks(MEMOS_DIR, 100, 0), *n;
     cJSON *list = cJSON_CreateArray();
     cJSON_ArrayForEach(n, names) {   /* names are dates: the newest is last */
         cJSON *m = cJSON_CreateObject();
@@ -327,10 +348,11 @@ static void handle_memo_play(int fd, cJSON *req) {
 
 static void handle_memo_delete(int fd, cJSON *req) {
     const char *name = param_string(req, "name");
-    char path[sizeof(MEMOS_DIR) + TRACK_NAME_MAX + 8], dir[8], playing[TRACK_NAME_MAX + 1], error[32];
+    char path[sizeof(MEMOS_DIR) + TRACK_NAME_MAX + 8], dir[8], folder[TRACK_NAME_MAX + 1],
+         playing[TRACK_NAME_MAX + 1], error[32];
     if (!audio_is_track(name)) { send_error(fd, "bad name"); return; }
     if (audio_is_recording()) { send_error(fd, "recording"); return; }
-    audio_play_track(dir, sizeof(dir), playing, sizeof(playing), error, sizeof(error));
+    audio_play_track(dir, sizeof(dir), folder, sizeof(folder), playing, sizeof(playing), error, sizeof(error));
     if (!strcmp(dir, "memos") && !strcmp(playing, name)) audio_play_stop();
     snprintf(path, sizeof(path), "%s/%s", MEMOS_DIR, name);
     if (unlink(path) != 0) { send_error(fd, "delete failed"); return; }
@@ -365,9 +387,10 @@ static void handle_status(int fd, cJSON *req) {
     cJSON_AddNumberToObject(s, "elapsed_ms", audio_play_elapsed_ms());
     cJSON_AddNumberToObject(s, "record_ms",  audio_record_elapsed_ms());
     cJSON_AddNumberToObject(s, "volume",     audio_get_volume());
-    char dir[8], name[TRACK_NAME_MAX + 1], error[32];
-    audio_play_track(dir, sizeof(dir), name, sizeof(name), error, sizeof(error));
+    char dir[8], folder[TRACK_NAME_MAX + 1], name[TRACK_NAME_MAX + 1], error[32];
+    audio_play_track(dir, sizeof(dir), folder, sizeof(folder), name, sizeof(name), error, sizeof(error));
     cJSON_AddStringToObject(s, "dir", dir);
+    cJSON_AddStringToObject(s, "folder", folder);
     cJSON_AddStringToObject(s, "name", name);
     cJSON_AddStringToObject(s, "error", error);
     send_result_json(fd, req, s);

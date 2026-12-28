@@ -6,12 +6,14 @@ IPC = ../../tier3-plumbing/blackhand-ipc/src
 LIB = $(IPC)/ipc.c $(IPC)/country_codes.c $(IPC)/cJSON.c
 B = $(abspath build)
 CRYPTO = $(shell pkg-config --cflags --libs libcrypto)
+NCURSES_LIBS = $(shell pkg-config --libs notcurses)
 # The UI's sources, as CMakeLists.txt lists them (tier 4 only, no phone apps).
 UI_SRCS = $(addprefix $(UI)/,$(shell sed -n '/add_executable(blackhand-ui/,/)/p' $(UI)/CMakeLists.txt | grep -o '[A-Za-z0-9_/.-]*\.c'))
 
 .PHONY: check clean
-check: build/test_pin build/storage build/ui/blackhand-ui
+check: build/test_pin build/test_ui_unit build/storage build/ui/blackhand-ui
 	rm -rf build/data build/bh-storage.sock
+	build/test_ui_unit
 	build/test_pin build/storage
 	sh ui.sh $(B)
 
@@ -21,12 +23,16 @@ build/storage: ../../tier3-plumbing/blackhand-storage/src/storage_service.c $(LI
 	$(CC) $(CFLAGS) -I$(IPC) -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ -o $@
 build/test_pin: test_pin.c $(UI)/services/pin_service.c $(LIB)
 	mkdir -p build
-	$(CC) $(CFLAGS) -I$(IPC) -I$(UI)/services -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ $(CRYPTO) -o $@
+	$(CC) $(CFLAGS) -I$(IPC) -I$(UI) -I$(UI)/services -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ $(CRYPTO) -o $@
+build/test_ui_unit: test_ui_unit.c $(UI)/ui.c $(UI)/draw_utils.c $(UI)/bh_skin.c $(UI)/platform/hardware.c $(UI)/services/multitap_service.c $(UI)/services/theme_service.c $(UI)/services/settings_service.c $(LIB)
+	mkdir -p build
+	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -DIPC_RUN_DIR='"$(B)"' \
+		$^ $(NCURSES_LIBS) $(CRYPTO) -o $@
 # The UI with the same defines as CMakeLists.txt, talking to build/'s storage.
 build/ui/blackhand-ui: $(UI_SRCS) $(LIB)
 	mkdir -p build/ui
 	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -DIPC_RUN_DIR='"$(B)"' \
-		$^ $(shell pkg-config --libs notcurses) $(CRYPTO) -lm -o $@
+		$^ $(NCURSES_LIBS) $(CRYPTO) -o $@
 
 clean:
 	rm -rf build

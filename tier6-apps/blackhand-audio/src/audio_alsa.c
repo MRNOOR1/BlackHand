@@ -122,10 +122,19 @@ int audio_is_track(const char *name) {
            (!strcasecmp(name + n - 4, ".mp3") || !strcasecmp(name + n - 4, ".wav"));
 }
 
-/* The track after (step 1) or before (step -1) `name` in MUSIC_DIR, in the
+int audio_is_folder(const char *name) {
+    char path[sizeof(MUSIC_DIR) + TRACK_NAME_MAX + 1];
+    struct stat st;
+    size_t n = name ? strlen(name) : 0;
+    if (n < 1 || n >= TRACK_NAME_MAX || name[0] == '.' || strchr(name, '/')) return 0;
+    snprintf(path, sizeof(path), "%s/%s", MUSIC_DIR, name);
+    return lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* The track after (step 1) or before (step -1) `name` in `dir`, in the
    order music.list gives. Read again each time: files come and go by scp. */
-static int neighbour(const char *name, int step, char *out, size_t size) {
-    DIR *d = opendir(MUSIC_DIR);
+static int neighbour(const char *dir, const char *name, int step, char *out, size_t size) {
+    DIR *d = opendir(dir);
     struct dirent *e;
     int found = 0;
 
@@ -231,7 +240,7 @@ static int             pb_stop_request = 0;
 static int             pb_skip = 0;            /* 1 next, -1 previous: a button */
 
 static snd_pcm_t      *pb_pcm = NULL;
-static const char     *pb_dir = MUSIC_DIR;     /* in MUSIC_DIR the next track follows */
+static char            pb_dir[sizeof(MUSIC_DIR) + TRACK_NAME_MAX + 1];
 static char            pb_name[TRACK_NAME_MAX + 1];
 static const char     *pb_error = "";          /* why playing last stopped early */
 
@@ -301,11 +310,20 @@ static int pb_play_track(const char *path) {
     return rc;
 }
 
-/* The first track, then in MUSIC_DIR the ones after it, until the list
-   ends, stop is asked, or the earphones go. */
+/* The folder in music pb_dir is ("" for MUSIC_DIR itself), or NULL when it
+   is not music. Called with pb_lock held. */
+static const char *pb_music_folder(void) {
+    size_t n = strlen(MUSIC_DIR);
+    if (strncmp(pb_dir, MUSIC_DIR, n)) return NULL;
+    if (pb_dir[n] == '/') return pb_dir + n + 1;
+    return pb_dir[n] ? NULL : "";
+}
+
+/* The first track, then in music the ones after it in its folder, until
+   the list ends, stop is asked, or the earphones go. */
 static void *pb_thread_main(void *arg) {
     (void)arg;
-    char path[sizeof(MUSIC_DIR) + TRACK_NAME_MAX + 8];
+    char path[sizeof(pb_dir) + TRACK_NAME_MAX + 2];
 
     for (;;) {
         pthread_mutex_lock(&pb_lock);
@@ -316,8 +334,8 @@ static void *pb_thread_main(void *arg) {
 
         pthread_mutex_lock(&pb_lock);
         char next[TRACK_NAME_MAX + 1];
-        int go_on = ok && !pb_stop_request && !strcmp(pb_dir, MUSIC_DIR) &&
-                    neighbour(pb_name, pb_skip < 0 ? -1 : 1, next, sizeof(next));
+        int go_on = ok && !pb_stop_request && pb_music_folder() &&
+                    neighbour(pb_dir, pb_name, pb_skip < 0 ? -1 : 1, next, sizeof(next));
         if (go_on) {
             snprintf(pb_name, sizeof(pb_name), "%s", next);
             /* A skip while paused plays. A pause in the track's last moments
@@ -376,7 +394,7 @@ int audio_play(const char *dir, const char *name) {
         pthread_mutex_unlock(&pb_lock);
         return -1;
     }
-    pb_dir = dir;
+    snprintf(pb_dir, sizeof(pb_dir), "%s", dir);
     snprintf(pb_name, sizeof(pb_name), "%s", name);
     pb_error = "";
     pb_position_ms = 0;
@@ -399,7 +417,7 @@ int audio_play(const char *dir, const char *name) {
 
 void audio_play_skip(int step) {
     pthread_mutex_lock(&pb_lock);
-    if (pb_state != PB_IDLE && !strcmp(pb_dir, MUSIC_DIR)) {
+    if (pb_state != PB_IDLE && pb_music_folder()) {
         pb_skip = step < 0 ? -1 : 1;
         pthread_cond_broadcast(&pb_resume_cv);
         if (pb_pcm) snd_pcm_drop(pb_pcm);
@@ -467,10 +485,13 @@ int audio_play_elapsed_ms(void) {
     return (int)e;
 }
 
-void audio_play_track(char *dir_out, size_t dir_size, char *name_out, size_t name_size, char *error_out, size_t error_size) {
+void audio_play_track(char *dir_out, size_t dir_size, char *folder_out, size_t folder_size,
+                      char *name_out, size_t name_size, char *error_out, size_t error_size) {
     pthread_mutex_lock(&pb_lock);
     int idle = pb_state == PB_IDLE;
-    snprintf(dir_out, dir_size, "%s", idle ? "" : strcmp(pb_dir, MUSIC_DIR) ? "memos" : "music");
+    const char *folder = pb_music_folder();
+    snprintf(dir_out, dir_size, "%s", idle ? "" : folder ? "music" : "memos");
+    snprintf(folder_out, folder_size, "%s", idle || !folder ? "" : folder);
     snprintf(name_out, name_size, "%s", idle ? "" : pb_name);
     snprintf(error_out, error_size, "%s", pb_error);
     pthread_mutex_unlock(&pb_lock);
@@ -552,6 +573,19 @@ static void *rc_thread_main(void *arg) {
         }
         pthread_mutex_unlock(&rc_lock);
 
+        /* Earphones can drop their microphone link with the stream still
+           open; readi would then wait forever while the memo seems to record.
+           No sound for 2 s ends the memo, keeping what came before. */
+        if (snd_pcm_wait(rc_pcm, 2000) == 0) {
+            pthread_mutex_lock(&rc_lock);
+            int asked = rc_stop_request;
+            pthread_mutex_unlock(&rc_lock);
+            if (!asked) {
+                failed = 1;
+                dlog("rec: no sound for 2 s; the microphone was lost");
+            }
+            break;
+        }
         snd_pcm_sframes_t n = snd_pcm_readi(rc_pcm, buf, REC_PERIOD);
         if (n < 0) {
             /* snd_pcm_recover handles EPIPE (overrun), ESTRPIPE (suspend),

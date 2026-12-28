@@ -10,7 +10,6 @@
  * of the 280 rows (S30-display paints the strip below). */
 #define PHONE_COLS        30
 #define PHONE_SCREEN_ROWS 17
-#define PHONE_ROWS        PHONE_SCREEN_ROWS
 
 /* ── Layout ─────────────────────────────────────────────────────────────── */
 #define FRAME_MIN_ROWS    3
@@ -23,7 +22,6 @@
 #define FOOTER_ROW_OFFSET  2
 #define INNER_WIDTH(cols)  ((int)(cols) - 2 * CONTENT_COL)
 
-#define HOME_CONTENT_START_ROW 3
 #define HOME_MIN_ROWS          6
 #define HOME_MIN_COLS          20
 
@@ -41,13 +39,7 @@
 #define HOME_PIN_POPUP_WIDTH        28
 #define HOME_PIN_POPUP_HEIGHT       6
 
-/* ── Colours outside the theme ──────────────────────────────────────────── */
-#define COL_PLACEHOLDER 0x555555  /* "Coming soon..." */
-#define COL_HINT        0xa5a58d  /* "[h] go Home"   */
-
 /* ── Text ───────────────────────────────────────────────────────────────── */
-#define TEXT_COMING_SOON  "Coming soon..."
-#define TEXT_GO_HOME      "[h] go Home"
 #define TEXT_TOO_SMALL    "Too small"
 #define MENU_CURSOR       ">"
 #define MENU_CURSOR_BLANK ""
@@ -63,14 +55,10 @@
 #define SETTINGS_MIN_TIMEOUT_SEC     15
 #define SETTINGS_MAX_TIMEOUT_SEC     600
 
-#define SETTINGS_MAIN_ITEM_APPEARANCE   "APPEARANCE"
-#define SETTINGS_MAIN_ITEM_SECURITY     "SECURITY"
-#define SETTINGS_MAIN_ITEM_SYSTEM_INFO  "SYSTEM INFO"
-
 /* ── Controls ───────────────────────────────────────────────────────────── */
 /* Screens compare keys against these logical actions. They sit in the
  * Unicode Private Use Area, so no real keystroke can collide with them.
- * main.c's normalize_control_key() maps W S A D Q E and the bindings below
+ * main.c's normalize_control_key() maps W S A D Q E and the alternates below
  * onto them; digits and every other key pass through unchanged. */
 #define KEY_SOFT_LEFT_ACTION  0xE001u  /* Q — back / cancel              */
 #define KEY_SOFT_RIGHT_ACTION 0xE002u  /* E — open / save / options      */
@@ -87,11 +75,6 @@
 #define KEY_BIND_ACTION_PRIMARY_ALT   NCKEY_F04
 #define KEY_BIND_ACTION_SECONDARY_ALT NCKEY_F06
 
-#define KEY_BIND_UP     NCKEY_UP
-#define KEY_BIND_DOWN   NCKEY_DOWN
-#define KEY_BIND_LEFT   NCKEY_LEFT
-#define KEY_BIND_RIGHT  NCKEY_RIGHT
-#define KEY_BIND_SELECT NCKEY_ENTER
 #define KEY_BIND_UP_ALT   NCKEY_F02
 #define KEY_BIND_DOWN_ALT NCKEY_F05
 

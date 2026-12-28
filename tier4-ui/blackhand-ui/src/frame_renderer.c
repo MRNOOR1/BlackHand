@@ -1,16 +1,8 @@
 #include "frame_renderer.h"
 #include "draw_utils.h"
-
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
-#include <time.h>
-
 #include "config.h"
 #include "bh_skin.h"
-#include "platform/hardware.h"
 #include "services/theme_service.h"
-
 
 /* The panel's corners are rounded (about 28 px). On the first and last rows
  * the outer columns sit under the bezel, so the double-line border insets its
@@ -44,7 +36,7 @@ static void draw_border(struct ncplane *phone, int rows, int cols) {
     }
 }
 
-void draw_frame(struct ncplane *phone, int tick) {
+void draw_frame(struct ncplane *phone) {
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
 
@@ -61,6 +53,6 @@ void draw_frame(struct ncplane *phone, int tick) {
 
     /* ── Status strip on STATUS_ROW (row 1), never on the top
      *    corner-bleed row, and the divider under it. ───────────────────── */
-    bh_status_strip(phone, tick);
+    bh_status_strip(phone);
     bh_divider(phone, 2);
 }
