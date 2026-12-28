@@ -138,7 +138,7 @@ int main(void) {
         if (prevent_lock) last_activity_ms = loop_ms;
 
         /* Auto-lock after the screen timeout unless an active screen inhibits it. */
-        int lock_seconds = settings_service_get_timeout_sec();
+        int lock_seconds = settings_service_get_int(SETTINGS_KEY_TIMEOUT_SEC);
         if (lock_seconds > 0 && !prevent_lock &&
             loop_ms - last_activity_ms >= (int64_t)lock_seconds * 1000 &&
             !settings_service_get_bool(SETTINGS_KEY_HAND_WHITE)) {

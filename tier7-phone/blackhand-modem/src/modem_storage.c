@@ -71,3 +71,16 @@ int storage_record_sms(const char *number, const char *direction,
 	if (ts > 0) cJSON_AddNumberToObject(p, "ts", (double)ts);
 	return rpc_fire("history.add_sms", p);
 }
+
+int storage_ringer(void)
+{
+	cJSON *p = cJSON_CreateObject();
+	cJSON_AddStringToObject(p, "group", "sound");
+	cJSON *r = ipc_call("storage", "settings.get", p, NULL);
+	cJSON *level = cJSON_GetObjectItem(r, "ringer");
+	int ringer = cJSON_IsNumber(level) ? level->valueint : 3;
+	if (ringer < 1 || ringer > 3) ringer = 3;
+	if (cJSON_IsTrue(cJSON_GetObjectItem(r, "silent"))) ringer = 0;
+	cJSON_Delete(r);
+	return ringer;
+}

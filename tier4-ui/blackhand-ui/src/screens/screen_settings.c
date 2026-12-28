@@ -15,6 +15,7 @@
 #include "services/settings_service.h"
 #include "services/theme_service.h"
 #include "services/pin_service.h"
+#include "ipc.h"
 #include "ui-ipcs/storage_ipc.h"
 
 #define MAX_SUBMENU_ITEMS 8
@@ -23,6 +24,7 @@ typedef enum {
     SETT_MODE_MAIN,
     SETT_MODE_APPEARANCE,
     SETT_MODE_SECURITY,
+    SETT_MODE_SOUND,
     SETT_MODE_INFO,
     SETT_MODE_PIN_ENTRY,
     SETT_MODE_WIPE_CONFIRM,
@@ -67,6 +69,7 @@ static int build_main_items(main_item_t *out, int max) {
     int n = 0;
     if (n < max) out[n++] = (main_item_t){ "APPEARANCE",  SETT_MODE_APPEARANCE };
     if (n < max) out[n++] = (main_item_t){ "SECURITY",    SETT_MODE_SECURITY };
+    if (n < max) out[n++] = (main_item_t){ "SOUND",       SETT_MODE_SOUND };
     if (has_conn && n < max)
                  out[n++] = (main_item_t){ "CONNECTIVITY", SETT_MODE_CONNECTIVITY };
     if (n < max) out[n++] = (main_item_t){ "SYSTEM INFO", SETT_MODE_INFO };
@@ -180,11 +183,48 @@ static void draw_appearance(struct ncplane *phone) {
                      s_sub_selected == 0);
     if (row + 1 < footer) {
         char tbuf[16];
-        snprintf(tbuf, sizeof(tbuf), "%ds", settings_service_get_timeout_sec());
+        snprintf(tbuf, sizeof(tbuf), "%ds", settings_service_get_int(SETTINGS_KEY_TIMEOUT_SEC));
         bh_list_item(phone, row + 1, CONTENT_COL, width, "TIMEOUT",
                      tbuf, s_sub_selected == 1);
     }
 
+    ghost_softkeys(phone, "[Back]", "[Select]");
+}
+
+/* Sets the media volume (-1: leaves it) and returns it, or -1 without the
+ * audio daemon (tier 6), which keeps it: the volume buttons change it too. */
+static int media_volume(int set) {
+    static int volume = -1;
+    static int64_t next_ms;
+    if (set >= 0) {
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddNumberToObject(p, "volume", set);
+        cJSON_Delete(ipc_call("audio", "volume", p, NULL));
+        next_ms = 0;
+    }
+    if (bh_now_ms() >= next_ms) {
+        cJSON *r = ipc_call("audio", "status", NULL, NULL), *v = cJSON_GetObjectItem(r, "volume");
+        volume = cJSON_IsNumber(v) ? v->valueint : -1;
+        cJSON_Delete(r);
+        next_ms = bh_now_ms() + 1000;
+    }
+    return volume;
+}
+
+static void draw_sound(struct ncplane *phone) {
+    static const char *const LEVELS[] = { "LOW", "MEDIUM", "HIGH" };
+    unsigned cols;
+    ncplane_dim_yx(phone, NULL, &cols);
+    int width = INNER_WIDTH(cols), row = CONTENT_START_ROW + 3, media = media_volume(-1);
+    char mbuf[16] = "-";
+
+    bh_header(phone, "SOUND");
+    bh_list_item(phone, row, CONTENT_COL, width, "SILENT",
+                 settings_service_get_bool(SETTINGS_KEY_SILENT) ? "ON" : "OFF", s_sub_selected == 0);
+    bh_list_item(phone, row + 1, CONTENT_COL, width, "RINGER",
+                 LEVELS[settings_service_get_int(SETTINGS_KEY_RINGER) - 1], s_sub_selected == 1);
+    if (media >= 0) snprintf(mbuf, sizeof(mbuf), "%d%%", media);
+    bh_list_item(phone, row + 2, CONTENT_COL, width, "MEDIA", mbuf, s_sub_selected == 2);
     ghost_softkeys(phone, "[Back]", "[Select]");
 }
 
@@ -361,6 +401,7 @@ void screen_settings_draw(struct ncplane *phone) {
         case SETT_MODE_MAIN:         draw_main(phone); break;
         case SETT_MODE_APPEARANCE:   draw_appearance(phone); break;
         case SETT_MODE_SECURITY:     draw_security(phone); break;
+        case SETT_MODE_SOUND:        draw_sound(phone); break;
         case SETT_MODE_INFO:         draw_info(phone); break;
         case SETT_MODE_CONNECTIVITY: draw_connectivity(phone); break;
         case SETT_MODE_PIN_ENTRY:
@@ -521,8 +562,8 @@ screen_id screen_settings_input(uint32_t key) {
                     settings_service_toggle_by_key(SETTINGS_KEY_NIGHT_MODE);
                     theme_service_sync_from_settings();
                 } else {
-                    int cur = settings_service_get_timeout_sec();
-                    settings_service_set_timeout_sec(next_timeout_step(cur));
+                    int cur = settings_service_get_int(SETTINGS_KEY_TIMEOUT_SEC);
+                    settings_service_set_int(SETTINGS_KEY_TIMEOUT_SEC, next_timeout_step(cur));
                 }
                 return SCREEN_SETTINGS;
             case KEY_ACTION_SECONDARY:       /* D = reset to default */
@@ -531,8 +572,38 @@ screen_id screen_settings_input(uint32_t key) {
                                               SETTINGS_DEFAULT_NIGHT_MODE);
                     theme_service_sync_from_settings();
                 } else {
-                    settings_service_set_timeout_sec(SETTINGS_DEFAULT_TIMEOUT_SEC);
+                    settings_service_set_int(SETTINGS_KEY_TIMEOUT_SEC, SETTINGS_DEFAULT_TIMEOUT_SEC);
                 }
+                return SCREEN_SETTINGS;
+            case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
+                mode = SETT_MODE_MAIN;
+                s_sub_selected = 0;
+                return SCREEN_SETTINGS;
+            default:
+                return SCREEN_SETTINGS;
+        }
+    }
+
+    if (mode == SETT_MODE_SOUND) {
+        int media = media_volume(-1);
+        switch (key) {
+            case NCKEY_UP:
+                if (s_sub_selected > 0) s_sub_selected--;
+                return SCREEN_SETTINGS;
+            case NCKEY_DOWN:
+                if (s_sub_selected < 2) s_sub_selected++;
+                return SCREEN_SETTINGS;
+            case NCKEY_ENTER:
+            case '\n':
+            case KEY_SOFT_RIGHT_ACTION:      /* E = the next value */
+            case KEY_ACTION_PRIMARY:         /* A = the next value */
+                if (s_sub_selected == 0)
+                    settings_service_toggle_by_key(SETTINGS_KEY_SILENT);
+                else if (s_sub_selected == 1)
+                    settings_service_set_int(SETTINGS_KEY_RINGER,
+                                             settings_service_get_int(SETTINGS_KEY_RINGER) % 3 + 1);
+                else if (media >= 0)
+                    media_volume(media >= 100 ? 0 : media >= 90 ? 100 : media + 10);
                 return SCREEN_SETTINGS;
             case KEY_SOFT_LEFT_ACTION:       /* Q = back a level */
                 mode = SETT_MODE_MAIN;

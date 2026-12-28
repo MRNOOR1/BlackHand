@@ -8,8 +8,8 @@ void settings_service_init(void);
 bool settings_service_get_bool(const char *key);
 void settings_service_set_bool(const char *key, bool enabled);
 void settings_service_toggle_by_key(const char *key);
-int  settings_service_get_timeout_sec(void);
-void settings_service_set_timeout_sec(int sec);
+int  settings_service_get_int(const char *key);
+void settings_service_set_int(const char *key, int value);
 
 int  settings_service_reset_defaults(void);
 

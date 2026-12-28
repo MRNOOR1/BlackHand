@@ -20,6 +20,10 @@ void storage_record_call(const char *number, const char *direction,
 int storage_record_sms(const char *number, const char *direction,
                         const char *body, long ts);
 
+/* How loud to ring, from Settings > Sound: 0 silent, 1 low to 3 high (also
+ * when storage can't say). */
+int storage_ringer(void);
+
 #endif
 
 /* Latched until process restart; a missed write needs user intervention. */

@@ -48,12 +48,15 @@
 #define SETTINGS_KEY_NIGHT_MODE  "night_mode"
 #define SETTINGS_KEY_HAND_WHITE  "hand_white"
 #define SETTINGS_KEY_TIMEOUT_SEC "timeout_sec"
+#define SETTINGS_KEY_SILENT      "silent"    /* the modem daemon reads these two */
+#define SETTINGS_KEY_RINGER      "ringer"    /* 1 low, 2 medium, 3 high */
 
 #define SETTINGS_DEFAULT_NIGHT_MODE  0
 #define SETTINGS_DEFAULT_HAND_WHITE  0
 #define SETTINGS_DEFAULT_TIMEOUT_SEC 60
 #define SETTINGS_MIN_TIMEOUT_SEC     15
 #define SETTINGS_MAX_TIMEOUT_SEC     600
+#define SETTINGS_DEFAULT_RINGER      3
 
 /* ── Controls ───────────────────────────────────────────────────────────── */
 /* Screens compare keys against these logical actions. They sit in the

@@ -44,7 +44,8 @@ then sets it up: errors in words, caller ID, SMS as PDUs kept in the modem's
 memory (`+CMTI`), audio on the loudspeaker while idle (calls start on the
 earpiece). An incoming call rings every 3 s and a new SMS beeps, both from the
 modem itself: `AT+CLDTMF` tones, or `AT+CTTS` speech, whichever the modem has
-(the log says which). A modem that stops answering three commands is
+(the log says which). How loud, or not at all, is Settings > Sound (`ringer`,
+`silent`), read before each ring; a call has its own volume. A modem that stops answering three commands is
 looked for again; one that restarts by itself (`RDY`) is set up again.
 
 | Method | Does |
@@ -55,7 +56,7 @@ looked for again; one that restarts by itself (`RDY`) is set up again.
 | `call.answer`, `call.hangup` | hang up also rejects a ringing call |
 | `call.dtmf {digits}` | tones during a call (`0-9*#A-D`) |
 | `call.mute {on}`, `call.speaker {on}` | speaker: the loudspeaker (`AT+CSDVC=3`) instead of the earpiece (`=1`); both reset when the call ends |
-| `call.volume {level}` | 0-5 (`AT+CLVL`) |
+| `call.volume {level}` | 0-5 (`AT+CLVL`), for calls until the daemon restarts; ringing sets its own |
 | `sms.send {number, body}` | queued (up to 8); sent when no call is on; `sms_error` says if it failed after three tries |
 | `at {cmd}` | one raw AT command and its lines; root only. For bring-up by hand |
 

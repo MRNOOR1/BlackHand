@@ -44,7 +44,10 @@ static struct {
     int sync_inbox, poll_calls, reconfigure;
     int tone;                 /* the local tone command: 1 AT+CLDTMF, 2 AT+CTTS, 0 none */
     int beep;                 /* a new SMS was stored */
+    int level;                /* the AT+CLVL set, -1 unknown: ringing and calls share it */
+    int speech;               /* the speech volume set, 0 unknown */
 } m;
+static int call_level = 3;    /* AT+CLVL in a call; ringing has its own (Settings > Sound) */
 
 static struct {
     int active;               /* a call exists */
@@ -168,6 +171,8 @@ static void configure(void) {
     /* shortcut: which of these the SIM7600G-H has is unconfirmed; with neither, no sound. */
     m.tone = simple("AT+CLDTMF=?", 1000) == 1 ? 1 : simple("AT+CTTS=?", 1000) == 1 ? 2 : 0;
     fprintf(stderr, "blackhand-modem: ring with %s\n", m.tone == 1 ? "AT+CLDTMF" : m.tone == 2 ? "AT+CTTS" : "nothing");
+    m.level = -1;
+    m.speech = 0;
     refresh_sim();
     m.reconfigure = 0;
     m.sync_inbox = m.poll_calls = 1;
@@ -242,8 +247,23 @@ static void call_ended(void) {
     simple("AT+CMUT=0", 1000);
 }
 
+static int set_level(int level) {
+    char c[16];
+    snprintf(c, sizeof(c), "AT+CLVL=%d", level);
+    if (m.level != level && simple(c, 2000) == 1) m.level = level;
+    return m.level == level;
+}
+
 /* Ringing, or the new-SMS beep, on the loudspeaker. */
 static void alert(int ring) {
+    char c[32];
+    int ringer = storage_ringer();
+    if (!ringer) return;
+    if (m.tone == 2 && m.speech != ringer) {   /* speech has a volume of its own */
+        snprintf(c, sizeof(c), "AT+CTTSPARAM=1,%d,0,1,1", ringer);
+        if (simple(c, 2000) == 1) m.speech = ringer;
+    }
+    set_level(ringer * 2 - 1);
     if (m.tone == 1) simple(ring ? "AT+CLDTMF=10,\"1\"" : "AT+CLDTMF=2,\"#\"", 2000);
     else if (m.tone == 2) simple(ring ? "AT+CTTS=2,\"incoming call\"" : "AT+CTTS=2,\"new message\"", 2000);
 }
@@ -514,6 +534,7 @@ const char *modem_dial(const char *number) {
     if (n - start < 1 || n > 32 || strspn(number + start, "0123456789*#") != n - start) return "bad number";
     snprintf(c, sizeof(c), "ATD%s;", number);
     simple("AT+CSDVC=1", 1000);   /* the earpiece */
+    set_level(call_level);
     if (cmd(c, 30000, NULL, NULL, NULL, err, sizeof(err)) != 1) return err[0] ? err : "no answer";
     call_reset();
     call.active = 1;
@@ -529,6 +550,7 @@ const char *modem_answer(void) {
     if (!m.present) return "no modem";
     if (!call.active || !call.incoming || call.state != 4) return "no incoming call";
     simple("AT+CSDVC=1", 1000);   /* off the ringing loudspeaker, onto the earpiece */
+    set_level(call_level);
     if (cmd("ATA", 20000, NULL, NULL, NULL, err, sizeof(err)) != 1) return err[0] ? err : "no answer";
     m.poll_calls = 1;
     return NULL;
@@ -570,10 +592,11 @@ const char *modem_mute(int on) { return set(on ? "AT+CMUT=1" : "AT+CMUT=0", &cal
 const char *modem_speaker(int on) { return set(on ? "AT+CSDVC=3" : "AT+CSDVC=1", &call.speaker, on); }
 
 const char *modem_volume(int level) {
-    char c[16];
     if (level < 0 || level > 5) return "volume is 0 to 5";
-    snprintf(c, sizeof(c), "AT+CLVL=%d", level);
-    return set(c, NULL, 0);
+    if (!m.present) return "no modem";
+    if (!set_level(level)) return "no answer";
+    call_level = level;
+    return NULL;
 }
 
 const char *modem_sms_send(const char *number, const char *body) {

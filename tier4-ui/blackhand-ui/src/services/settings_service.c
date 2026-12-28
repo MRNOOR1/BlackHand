@@ -1,8 +1,8 @@
 /* The UI's settings live in storage, /data/settings/<group>.json. They are
  * kept in memory and each change is written through. Storage is a service
  * like the UI and may answer after it: until security.json loads, the phone
- * counts as locked; appearance.json and security.json load independently so a
- * corrupt appearance.json never prevents loading or unlocking hand_white. */
+ * counts as locked; the groups load independently so a corrupt appearance.json
+ * never prevents loading or unlocking hand_white. */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -24,11 +24,19 @@ static setting_t g_settings[] = {
       SETTINGS_MIN_TIMEOUT_SEC, SETTINGS_MAX_TIMEOUT_SEC },
     /* Hand white is the lock: kept across a reboot. */
     { "security",   SETTINGS_KEY_HAND_WHITE,  SETTINGS_DEFAULT_HAND_WHITE,  SETTINGS_DEFAULT_HAND_WHITE,  0, 1 },
+    { "sound",      SETTINGS_KEY_SILENT,      0,                            0,                            0, 1 },
+    { "sound",      SETTINGS_KEY_RINGER,      SETTINGS_DEFAULT_RINGER,      SETTINGS_DEFAULT_RINGER,      1, 3 },
 };
 #define SETTING_COUNT (int)(sizeof(g_settings) / sizeof(g_settings[0]))
 
-static int g_appearance_loaded, g_security_loaded;
-static int64_t g_next_try_appearance, g_next_try_security;
+static struct {
+    const char *name;
+    int loaded;
+    int64_t next_try;
+} g_groups[] = { { .name = "security" }, { .name = "appearance" }, { .name = "sound" } };
+#define GROUP_COUNT (int)(sizeof(g_groups) / sizeof(g_groups[0]))
+#define SECURITY 0
+
 static int g_save_failed;
 static int64_t g_save_failed_ms;
 
@@ -42,32 +50,29 @@ static int clamp(const setting_t *s, int v) {
     return v < s->min ? s->min : v > s->max ? s->max : v;
 }
 
-static void load_group(const char *name, int *loaded, int64_t *next_try) {
-    int64_t now = bh_now_ms();
-    if (*loaded || now < *next_try) return;
-    *next_try = now + 1000;
-
-    cJSON *p = cJSON_CreateObject();
-    cJSON_AddStringToObject(p, "group", name);
-    cJSON *res = ipc_call("storage", "settings.get", p, NULL);
-    if (!res) return;
-
-    for (int i = 0; i < SETTING_COUNT; i++) {
-        setting_t *s = &g_settings[i];
-        if (strcmp(s->group, name) != 0) continue;
-        cJSON *v = cJSON_GetObjectItem(res, s->key);
-        if (cJSON_IsBool(v))        s->value = cJSON_IsTrue(v);
-        else if (cJSON_IsNumber(v)) s->value = clamp(s, v->valueint);
-    }
-    cJSON_Delete(res);
-    *loaded = 1;
-    g_save_failed = 0;
-}
-
-/* Reads appearance and security independently once storage answers. */
+/* Each group loads on its own, once storage answers. */
 static void load(void) {
-    load_group("appearance", &g_appearance_loaded, &g_next_try_appearance);
-    load_group("security",   &g_security_loaded,   &g_next_try_security);
+    for (int g = 0; g < GROUP_COUNT; g++) {
+        int64_t now = bh_now_ms();
+        if (g_groups[g].loaded || now < g_groups[g].next_try) continue;
+        g_groups[g].next_try = now + 1000;
+
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddStringToObject(p, "group", g_groups[g].name);
+        cJSON *res = ipc_call("storage", "settings.get", p, NULL);
+        if (!res) continue;
+
+        for (int i = 0; i < SETTING_COUNT; i++) {
+            setting_t *s = &g_settings[i];
+            if (strcmp(s->group, g_groups[g].name) != 0) continue;
+            cJSON *v = cJSON_GetObjectItem(res, s->key);
+            if (cJSON_IsBool(v))        s->value = cJSON_IsTrue(v);
+            else if (cJSON_IsNumber(v)) s->value = clamp(s, v->valueint);
+        }
+        cJSON_Delete(res);
+        g_groups[g].loaded = 1;
+        g_save_failed = 0;
+    }
 }
 
 static int save(setting_t *s, int value) {
@@ -93,7 +98,7 @@ void settings_service_init(void) { load(); }
 bool settings_service_get_bool(const char *key) {
     load();
     /* Fail closed: until security.json loads from storage, the phone is locked. */
-    if (!g_security_loaded && strcmp(key, SETTINGS_KEY_HAND_WHITE) == 0) return true;
+    if (!g_groups[SECURITY].loaded && strcmp(key, SETTINGS_KEY_HAND_WHITE) == 0) return true;
     setting_t *s = find(key);
     return s && s->value;
 }
@@ -110,15 +115,16 @@ void settings_service_toggle_by_key(const char *key) {
     if (s) save(s, !s->value);
 }
 
-int settings_service_get_timeout_sec(void) {
+int settings_service_get_int(const char *key) {
     load();
-    return find(SETTINGS_KEY_TIMEOUT_SEC)->value;
+    setting_t *s = find(key);
+    return s ? s->value : 0;
 }
 
-void settings_service_set_timeout_sec(int sec) {
+void settings_service_set_int(const char *key, int value) {
     load();
-    setting_t *s = find(SETTINGS_KEY_TIMEOUT_SEC);
-    if (s) save(s, sec);
+    setting_t *s = find(key);
+    if (s) save(s, value);
 }
 
 /* After storage.wipe: the defaults, written back so storage holds them too. */
@@ -132,8 +138,7 @@ int settings_service_reset_defaults(void) {
         g_save_failed_ms = bh_now_ms();
     } else {
         g_save_failed = 0;
-        g_appearance_loaded = 1;
-        g_security_loaded = 1;
+        for (int g = 0; g < GROUP_COUNT; g++) g_groups[g].loaded = 1;
     }
     return rc;
 }

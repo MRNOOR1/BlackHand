@@ -4,7 +4,7 @@ is <dir>/modem-tty. Touching <dir>/ring makes a call come in from
 +61400000000; touching <dir>/hangup ends the call from the far end; writing
 text to <dir>/sms makes it arrive as an SMS from that number; touching
 <dir>/sms_bad makes one arrive that can't be read. Each SMS sent is appended
-to <dir>/sent as its PDU, each look at the SMS memory to <dir>/looks, each
+to <dir>/sent as its PDU, each ring and volume to <dir>/rings, each look at the SMS memory to <dir>/looks, each
 deleted index to <dir>/deleted. While <dir>/slow exists every answer takes
 0.6 s; while <dir>/sms_fail exists every SMS is refused."""
 import os, select, sys, time
@@ -58,6 +58,8 @@ def answer(cmd):
     global call
     if os.path.exists(os.path.join(d, "slow")):
         time.sleep(0.6)
+    if cmd.startswith(("AT+CLVL=", "AT+CLDTMF=10")):
+        note("rings", cmd)
     if cmd == "AT+CPIN?":
         return ["+CPIN: READY", "OK"]
     if cmd == "AT+CSQ":

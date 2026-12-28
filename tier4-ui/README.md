@@ -22,8 +22,8 @@ Tier 8 (`tier8-phone-apps/ui/`).
 | `overlay/etc/blackhand/session-cmd` | tier 2 `bh-session` drop-in (`exec /usr/bin/blackhand-ui`) |
 | `blackhand-ui/src/` | the UI (CMake, `-Wall -Wextra`), 30×17 grid |
 | `main.c`, `ui.c`, `ui.h` | event loop, key filter (`bh_should_dispatch_key`), and `bh_screen_t` screen registration table |
-| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, dynamic Connectivity, System Info reading `/etc/blackhand/build-id`, Power Off) |
-| `services/` | independent `appearance`/`security` settings, PIN + persisted `fail_count` lockout, theme, and multitap text entry |
+| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, System Info reading `/etc/blackhand/build-id`, Power Off) |
+| `services/` | independent `appearance`/`security`/`sound` settings, PIN + persisted `fail_count` lockout, theme, and multitap text entry |
 | `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | border, status strip, header/footer rules, UTF-8 `wcwidth()` clipping/sanitization (`bh_utf8_fit`, `bh_sanitize`), list rows, and popups |
 | `ui-ipcs/storage_ipc.c` | the UI's calls to storage over `ipc_call()` |
 
@@ -43,9 +43,10 @@ the PIN.
 |---|---|
 | night mode, screen timeout (`15s`–`600s`, default `60s`) | `settings/appearance.json`: `night_mode`, `timeout_sec` |
 | the lock (hand white) | `settings/security.json`: `hand_white` |
+| silent, ringer (1 low to 3 high; tier 7 rings by them), media volume (set through tier 6's daemon, which keeps it) | `settings/sound.json`: `silent`, `ringer`, `media_volume` |
 | the PIN & persisted failure counter | `settings/security.json`: `pin` = `bhpin2:<rounds>:<salt>:<hash>`, `fail_count` |
 
-- Settings are kept in memory (`appearance` and `security` loaded independently
+- Settings are kept in memory (each group loaded on its own
   so corrupt `appearance.json` cannot block unlocking) and each change is
   written through. A failed write shows `SETTINGS NOT SAVED` above the footer rule.
 - Storage and the UI are both services, and storage may answer later. Until

@@ -216,11 +216,11 @@ static void test_settings_reset_partial_failure(void)
     assert(pid >= 0);
     if (pid == 0) {
         char req[IPC_MAX_MSG];
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 10; i++) {   /* two resets of five settings */
             int cfd = ipc_server_accept(sfd);
             if (cfd < 0) _exit(1);
             if (recv_msg(cfd, req, sizeof(req)) < 0) { close(cfd); _exit(1); }
-            /* Fail the 2nd settings.set call while 1st and 3rd succeed. */
+            /* Fail the 2nd settings.set call while the others succeed. */
             if (i == 1) ipc_reply_error(cfd, 1, "simulated write error");
             else        ipc_reply(cfd, 1, cJSON_CreateObject());
             close(cfd);

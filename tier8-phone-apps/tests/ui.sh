@@ -5,7 +5,7 @@
 B="$1"
 T="tmux -L bh-phone-test"
 rm -rf "$B/data" "$B"/bh-*.sock "$B/ring" "$B/hangup" "$B/sms" "$B/sent" "$B/sms_bad" \
-       "$B/looks" "$B/deleted" "$B/slow" "$B/sms_fail"
+       "$B/looks" "$B/rings" "$B/deleted" "$B/slow" "$B/sms_fail"
 $T kill-server 2>/dev/null
 
 fail=0
@@ -153,6 +153,23 @@ key a s a
 check "MESSAGE: typing to the contact"         'see "Mum" && see "A SEND"'
 key q q 3 a a
 check "CALL: the call is up"                   'see "0:0" && see "Mum"'
+key d
+
+echo "SOUND"
+see "RECENT"
+key q 4 s s e
+check "Settings > Sound"                       'see "SILENT *OFF" && see "RINGER *HIGH" && see "MEDIA *-"'
+key s a
+rm -f "$B/rings"; touch "$B/ring"
+check "RINGER LOW: a call rings at the lowest volume" 'see "INCOMING CALL" && soon "grep -q CLDTMF $B/rings" && grep -q "CLVL=1" "$B/rings"'
+key a
+check "  answered: the call has its own volume" 'see "0:0" && grep -q "CLVL=3" "$B/rings"'
+key d
+see "RECENT"
+key q 4 w a
+check "SILENT ON, kept in storage"             'see "SILENT *ON" && echo "{\"group\":\"sound\"}" | ipc settings.get - | grep -q "\"silent\":true"'
+rm -f "$B/rings"; touch "$B/ring"
+check "  a call comes up without ringing"      'see "INCOMING CALL" && sleep 3.5 && ! grep -q CLDTMF "$B/rings"'
 key d
 
 kill $mpid; wait $mpid 2>/dev/null

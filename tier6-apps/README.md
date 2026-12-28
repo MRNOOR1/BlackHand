@@ -28,7 +28,7 @@ given to it are file names only: a path is refused.
 | `record_stop` | stops it; the WAV is finished then. A memo cut off by power loss still plays, to where it was cut |
 | `memo.play {name}`, `memo.delete {name}` | as named; not while recording |
 | `play_pause`, `play_resume`, `play_stop` | as named |
-| `volume {volume}` | 0-100, on the samples (the earphones' own volume works on top); not kept over a restart |
+| `volume {volume}` | 0-100, on the samples (the earphones' own volume works on top); kept in storage (`sound.media_volume`) 2 s after the last change |
 | `status` | `playing`, `paused`, `recording`, `elapsed_ms`, `record_ms`, `volume`, `dir` ("music", "memos" or ""), `folder` (in music, or ""), `name`, and `error`: why playing last stopped early ("NO EARPHONES", "CAN'T PLAY") |
 
 Copy music in (`-O`: the board has no SFTP server; the `chown` lets the

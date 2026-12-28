@@ -74,6 +74,8 @@ as the modem:
   draft; a conversation deleted.
 - CONTACTS: added (in order), opened, renamed, deleted; MESSAGE and CALL from
   one.
+- Settings > Sound: a low ringer rings at the lowest volume and a call has its
+  own; SILENT is kept, and a call then comes up without ringing.
 
 ### On the board: `make device-test TIER=8 HOST=<ip>`
 The UI has the three screens; storage keeps the `phone` settings.
@@ -88,6 +90,8 @@ Needs a SIM and Tier 7's checks passing.
   "1 MISSED"; RECENT shows it in red.
 - MESSAGES: send the board an SMS: home says "1 NEW"; open it; reply; your
   phone gets the reply.
+- Settings > Sound: RINGER LOW, call the board: quieter than HIGH; SILENT ON:
+  the call comes up without a sound.
 - CONTACTS: add yourself; the call and SMS show your name.
 
 ## Not done yet

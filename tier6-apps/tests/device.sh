@@ -29,6 +29,8 @@ rm -rf /data/media/music/zz-folder
 check "memo.list answers"                audio memo.list
 echo '{"volume":30}' | audio volume - >/dev/null
 check "volume is set"                    sh -c 'bh-ipc audio status | grep -q "\"volume\":30"'
+sleep 5
+check "  and kept in storage"           sh -c 'bh-ipc storage settings.get "{\"group\":\"sound\"}" | grep -q "\"media_volume\":30"'
 echo '{"volume":50}' | audio volume - >/dev/null
 
 # Notes are storage's; tier 6 is what uses them.

@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "audio_alsa.h"
+#include "ipc.h"
 
 #define MAX_INPUTS 8
 
@@ -27,6 +28,27 @@ static void act(int code, int value) {
     if (code == KEY_STOPCD)        audio_play_stop();
     if (code == KEY_NEXTSONG)      audio_play_skip(1);
     if (code == KEY_PREVIOUSSONG)  audio_play_skip(-1);
+}
+
+/* The volume is kept in storage's sound settings, however it was changed:
+ * read once storage is up, then written when it differs. */
+static void keep_volume(void) {
+    static int saved = -1;
+    int now = audio_get_volume(), error;
+    if (now == saved) return;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "group", "sound");
+    if (saved >= 0) {
+        cJSON_AddStringToObject(p, "key", "media_volume");
+        cJSON_AddNumberToObject(p, "value", now);
+    }
+    cJSON *r = ipc_call("storage", saved >= 0 ? "settings.set" : "settings.get", p, &error);
+    if (error == IPC_OK) {
+        cJSON *v = cJSON_GetObjectItem(r, "media_volume");
+        if (saved < 0 && cJSON_IsNumber(v)) audio_set_volume(v->valueint);
+        saved = audio_get_volume();
+    }
+    cJSON_Delete(r);
 }
 
 static void *buttons_main(void *arg) {
@@ -51,7 +73,7 @@ static void *buttons_main(void *arg) {
         }
         if (d) closedir(d);
 
-        if (poll(fds, (nfds_t)n, 2000) <= 0) continue;
+        if (poll(fds, (nfds_t)n, 2000) <= 0) { keep_volume(); continue; }   /* the keys are quiet */
         for (int i = 0; i < n; i++) {
             struct input_event ev;
             ssize_t r = 0;
