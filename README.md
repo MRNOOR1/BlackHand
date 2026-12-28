@@ -16,7 +16,8 @@ built and tested before the next one is started.
 | 4 | `tier4-ui/` | notcurses UI: home, settings, PIN lock |
 | 5 | `tier5-bluetooth/` | Bluetooth radio, earphones as an ALSA device, the Bluetooth screen |
 | 6 | `tier6-apps/` | notes, music, voice memos; the audio daemon |
-| 7 | `tier7-phone/` | modem, calls, SMS, contacts, volume |
+| 7 | `tier7-phone/` | the modem daemon: calls and SMS over the SIM7600 |
+| 8 | `tier8-phone-apps/` | PHONE, MESSAGES and CONTACTS screens |
 
 Parked: extras (GPS, themes, LoRa, speech-to-text). They are on branch
 `park/full-features` and tag `pre-rebirth`, and each will come back as its own tier.
