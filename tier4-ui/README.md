@@ -139,7 +139,8 @@ keys were driven over SSH (`bh-session`); the board's own keypad is still to try
 - The battery level comes from the cell's voltage alone, so it reads low during
   a call and high while charging, and the curve is a typical lithium cell's, not
   this one's. Nothing powers the phone off when the cell is empty.
-- Screens make synchronous IPC calls while drawing, so a slow daemon freezes the UI.
+- Screens ask the daemons while drawing. One that is stuck freezes the UI for
+  4 s, once, then for 0.2 s each time it is asked until it answers.
 - Wi-Fi joins WPA2 and open networks. WPA3-only, WEP, company (EAP) and hidden
   networks can't be joined.
 - No brightness control. The dev panel's backlight is plain GPIO; on the carrier's

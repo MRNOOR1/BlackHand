@@ -42,6 +42,11 @@
 #define IPC_TIMEOUT_SEC 20
 #endif
 
+/* For the UI, which freezes while it waits: when set, ipc_call gives up after
+ * this many ms, and after 200 ms on a service that was late last time, until
+ * it answers again. 0: IPC_TIMEOUT_SEC. */
+extern int ipc_wait_ms;
+
 /* Server: socket, unlink a stale one, bind, listen. Returns the fd or IPC_ERR_*. */
 int ipc_server_listen(const char *path);
 /* accept() with a 2 s I/O timeout, so one stuck client can't hold a daemon. */

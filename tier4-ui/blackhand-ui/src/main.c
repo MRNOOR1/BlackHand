@@ -16,6 +16,7 @@
 #include "ui.h"
 #include "config.h"
 #include "draw_utils.h"
+#include "ipc.h"
 #include "frame_renderer.h"
 #include "services/pin_service.h"
 #include "services/settings_service.h"
@@ -91,6 +92,7 @@ int main(void) {
     setenv("COLORTERM", "truecolor", 0);
     setlocale(LC_ALL, "");
 
+    ipc_wait_ms = 4000;   /* the modem daemon says "busy" after 3 s */
     settings_service_init();
     pin_service_init();
     theme_service_init();

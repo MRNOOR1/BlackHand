@@ -112,9 +112,9 @@ static int recv_all(int fd, void *buf, size_t len, int64_t deadline_ms)
 /* Set before connect(): on Linux an AF_UNIX connect() to a server that is
  * not accepting waits using SO_SNDTIMEO, so this bounds connect() as well
  * as send and receive. */
-static void set_timeouts(int fd)
+static void set_timeouts(int fd, int ms)
 {
-    struct timeval tv = { .tv_sec = IPC_TIMEOUT_SEC, .tv_usec = 0 };
+    struct timeval tv = { .tv_sec = ms / 1000, .tv_usec = ms % 1000 * 1000 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 }
@@ -205,7 +205,9 @@ static int frame_failed(int fd)
 
 /* ── Client ──────────────────────────────────────────────────────────────*/
 
-int ipc_client_connect(const char *path)
+int ipc_wait_ms;
+
+static int client_connect(const char *path, int ms)
 {
     if (!path || strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path))
         return IPC_ERR_INVALID_ARG;
@@ -218,7 +220,7 @@ int ipc_client_connect(const char *path)
 #endif
     if (fd < 0) return IPC_ERR_SOCKET;
 
-    set_timeouts(fd);
+    set_timeouts(fd, ms);
 
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
@@ -239,11 +241,16 @@ int ipc_client_connect(const char *path)
     return fd;
 }
 
-int ipc_request(const char *path, const char *json, char *buf, size_t buf_size)
+int ipc_client_connect(const char *path)
+{
+    return client_connect(path, IPC_TIMEOUT_SEC * 1000);
+}
+
+static int request(const char *path, const char *json, char *buf, size_t buf_size, int ms)
 {
     if (!path || !json || !buf || buf_size == 0) return IPC_ERR_INVALID_ARG;
 
-    int fd = ipc_client_connect(path);
+    int fd = client_connect(path, ms);
     if (fd < 0) return fd;
 
     if (send_msg(fd, json) != 0) {
@@ -261,6 +268,11 @@ int ipc_request(const char *path, const char *json, char *buf, size_t buf_size)
     if (e == EMSGSIZE)                                     return IPC_ERR_TOO_LARGE;
     if (e == EAGAIN || e == EWOULDBLOCK || e == ETIMEDOUT) return IPC_ERR_TIMEOUT;
     return IPC_ERR_RECV;
+}
+
+int ipc_request(const char *path, const char *json, char *buf, size_t buf_size)
+{
+    return request(path, json, buf, buf_size, IPC_TIMEOUT_SEC * 1000);
 }
 
 /* "storage" -> /run/bh-storage.sock; a path is used as it is. */
@@ -301,8 +313,16 @@ cJSON *ipc_call(const char *service, const char *method, cJSON *params, int *err
         cJSON_Delete(params);
     char *json = cJSON_PrintUnformatted(req);
     cJSON_Delete(req);
-    if (json && reply)
-        rc = ipc_request(path, json, reply, IPC_MAX_MSG);
+    if (json && reply) {
+        /* shortcut: services are told apart by their first letter; compare
+         * names when two share one. Used by the UI's one thread only. */
+        static char late[256];
+        char *was_late = &late[(unsigned char)service[0]];
+        rc = request(path, json, reply, IPC_MAX_MSG,
+                     !ipc_wait_ms ? IPC_TIMEOUT_SEC * 1000 : *was_late ? 200 : ipc_wait_ms);
+        if (ipc_wait_ms)   /* a full connect queue times out as EAGAIN */
+            *was_late = rc == IPC_ERR_TIMEOUT || (rc == IPC_ERR_CONNECT && errno == EAGAIN);
+    }
     free(json);
     if (rc == IPC_OK) {
         resp = cJSON_Parse(reply);

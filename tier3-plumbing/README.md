@@ -41,7 +41,8 @@ The full method list is at the top of `storage_service.c`.
   `SO_SNDTIMEO`/`SO_RCVTIMEO`); daemons serve one request per accepted connection
   with bounded work. Sockets are created with `SOCK_CLOEXEC` and owned by group
   `bh-ipc` (`0660` when present, `0600` otherwise). A broken frame closes the
-  stream. `ipc_call` is safe to call from several threads at once.
+  stream. `ipc_call` is safe to call from several threads at once. The UI sets
+  `ipc_wait_ms`, so it waits 4 s, and 0.2 s for a service that was late last time.
 - **Storage:** `blackhand-storage` is the single schema-aware JSON daemon for
   `/data/content` and `/data/settings` (never SQLite), running unprivileged as
   `bh-storage` (`user = bh-storage` in `services.conf`, `PR_SET_NO_NEW_PRIVS`).
