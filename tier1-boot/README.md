@@ -62,8 +62,10 @@ DSI display. The modem and call audio are in tier 7, the panel in tier 2.
    dropping privileges via `user = <name>` (`initgroups`/`setgid`/`setuid` +
    `PR_SET_NO_NEW_PRIVS`), and restarts each service that exits, with a backoff
    of 0, 1, 2, 4, 8, 16, then 30 s (`STABLE_SEC = 10` resets backoff).
-   Tier 1's services: `wpa_supplicant` (WPA2-PSK/CCMP, `ieee80211w=1`),
-   `udhcpc`, `ntpd` (the clock; there is no RTC), `dropbear` (`-s -j -k -T 3`).
+   Tier 1's services: `wpa_supplicant` (WPA2-PSK/CCMP, `ieee80211w=1`; its
+   control socket in `/run/wpa_supplicant` is what tier 4's Wi-Fi screen uses),
+   `wpa_cli` (`bh-wifi-event` restarts `udhcpc` when a network is joined, so it
+   asks that one for an address), `udhcpc`, `ntpd` (the clock; there is no RTC), `dropbear` (`-s -j -k -T 3`).
    `post-build.sh` locks `root` to `!` in `/etc/shadow` and creates `0700`
    `/data` and `/etc/dropbear`.
 
@@ -90,6 +92,7 @@ been checked to leave the rest of the card alone.
    BLACKHAND_WIFI_SSID=MyNetwork
    BLACKHAND_WIFI_PSK=my passphrase
    ```
+   Other networks are joined on the phone (tier 4) and kept in `/data`.
 2. After flashing, copy your **public** key to the FAT partition as `authorized_keys`
    (it is installed to `/root/.ssh/authorized_keys` and removed from `/boot` on boot).
 3. Find the IP in your router's DHCP table (or `udhcpc.log` on the device), then
@@ -143,6 +146,7 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 | kernel log is being written | `init: rcS done` in `dmesg.log` |
 | build stamp present | `tier=` in `/etc/blackhand/build-id` |
 | wlan0 has an IPv4 address | `ip -4 addr show wlan0` |
+| wpa_supplicant answers on its control socket | `wpa_cli status` says `COMPLETED` |
 | dropbear runs with keys only | `-s` on its command line |
 | clock set from the network | the year is after 2025, within 60 s (ntpd needs Wi-Fi and DNS first) |
 | host key is on the SD card | `/etc/dropbear/dropbear_ed25519_host_key` |

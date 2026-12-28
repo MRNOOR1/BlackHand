@@ -13,10 +13,12 @@ add_executable(blackhand-ui
   platform/hardware.c
   screens/screen_home.c
   screens/screen_settings.c
+  screens/screen_wifi.c
   services/settings_service.c
   services/theme_service.c
   services/pin_service.c
   services/multitap_service.c
+  services/wifi_service.c
   ui-ipcs/storage_ipc.c
 )
 

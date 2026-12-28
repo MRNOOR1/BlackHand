@@ -32,7 +32,7 @@ build/test_ui_unit: test_ui_unit.c $(UI)/ui.c $(UI)/draw_utils.c $(UI)/bh_skin.c
 build/ui/blackhand-ui: $(UI_SRCS) $(LIB)
 	mkdir -p build/ui
 	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -DIPC_RUN_DIR='"$(B)"' \
-		-DBATTERY_MV='"$(B)/batter[y]"' -DBATTERY_POLL_MS=100 \
+		-DBATTERY_MV='"$(B)/batter[y]"' -DBATTERY_POLL_MS=100 -DWPA_SOCK='"$(B)/wpa"' \
 		$^ $(NCURSES_LIBS) $(CRYPTO) -o $@
 
 clean:

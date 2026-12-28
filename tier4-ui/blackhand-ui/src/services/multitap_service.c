@@ -18,7 +18,7 @@ static const char *seq_for_key(uint32_t key) {
         case '8': return "tuv8";
         case '9': return "wxyz9";
         case '0': return " 0";
-        case '*': return ".,!?";
+        case '*': return ".,!?'\"-@:;/()&+*=_#$%<>[]{}^~|\\`";
         default: return NULL;
     }
 }

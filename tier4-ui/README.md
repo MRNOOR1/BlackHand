@@ -2,7 +2,7 @@
 
 **Purpose:** the notcurses UI: home, settings, the lock (hand white) and PIN, and
 the keypad. Higher tiers plug screens in via `bh_register_screen()` and
-`module.cmake`: Tier 5 registers Bluetooth under Settings > Connectivity; Tier 6
+`module.cmake`: Tier 5 registers Bluetooth under Settings > Connectivity (Wi-Fi is this tier's own); Tier 6
 registers Notes, Music, and Memos on the home menu; Tier 8 registers PHONE,
 MESSAGES and CONTACTS. PHONE's `takes_over` brings a ringing call to the front
 from any screen, the lock screen too; a screen's `badge` puts a note on its
@@ -22,8 +22,8 @@ Tier 8 (`tier8-phone-apps/ui/`).
 | `overlay/etc/blackhand/session-cmd` | tier 2 `bh-session` drop-in (`exec /usr/bin/blackhand-ui`) |
 | `blackhand-ui/src/` | the UI (CMake, `-Wall -Wextra`), 30×17 grid |
 | `main.c`, `ui.c`, `ui.h` | event loop, key filter (`bh_should_dispatch_key`), and `bh_screen_t` screen registration table |
-| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, System Info reading `/etc/blackhand/build-id`, Power Off) |
-| `services/` | independent `appearance`/`security`/`sound` settings, PIN + persisted `fail_count` lockout, theme, and multitap text entry |
+| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, Wi-Fi under it, System Info reading `/etc/blackhand/build-id`, Power Off) |
+| `services/` | independent `appearance`/`security`/`sound` settings, PIN + persisted `fail_count` lockout, theme, multitap text entry, and Wi-Fi (`wifi_service.c`, wpa_supplicant's control socket) |
 | `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | border, status strip, header/footer rules, UTF-8 `wcwidth()` clipping/sanitization (`bh_utf8_fit`, `bh_sanitize`), list rows, and popups |
 | `ui-ipcs/storage_ipc.c` | the UI's calls to storage over `ipc_call()` |
 
@@ -46,6 +46,12 @@ the PIN.
 | silent, ringer (1 low to 3 high; tier 7 rings by them), media volume (set through tier 6's daemon, which keeps it) | `settings/sound.json`: `silent`, `ringer`, `media_volume` |
 | the PIN & persisted failure counter | `settings/security.json`: `pin` = `bhpin2:<rounds>:<salt>:<hash>`, `fail_count` |
 
+- Networks joined on the phone are in `settings/connectivity.json`:
+  `"<name in hex>": "<key>"`, the key derived from the password, never the
+  password itself. Whoever has the key can join that network, as with
+  `wpa_supplicant.conf`. The UI gives them to wpa_supplicant each time it
+  starts; the build's own network (`wifi.env`) is always there too.
+- Wi-Fi OFF lasts until the phone restarts: SSH comes in over Wi-Fi.
 - Settings are kept in memory (each group loaded on its own
   so corrupt `appearance.json` cannot block unlocking) and each change is
   written through. A failed write shows `SETTINGS NOT SAVED` above the footer rule.
@@ -94,6 +100,9 @@ the PIN.
   - wrong PIN refused; `0000` unlocks; only verifier stored
   - `TIMEOUT` cycles to `15s` and auto-locks after 15 s
   - corrupt `appearance.json` does not prevent unlocking with `0000`
+  - Wi-Fi, against `fake_wpa.py`: the list, a password typed in multitap, a
+    wrong one asks again, a joined network kept and given back after a restart,
+    off and on, forget, an open network
   - factory wipe clears content area, lists Notes/media/calls/SMS, confirms on `A`, resets storage to defaults
   - nothing in `/data` outside storage's folders
 
@@ -117,6 +126,7 @@ Runs tiers 1–3 first, then:
 | Lock and PIN | Settings > Security > HAND WHITE, then Q, E, `0000` | locks; a wrong PIN says WRONG PIN; `0000` unlocks |
 | Auto-lock | leave it alone for 60 s | the lock screen |
 | Settings kept | turn dark mode on, `ssh root@<ip> reboot` | still dark after the reboot |
+| Wi-Fi | Settings > Connectivity > WI-FI: join a phone's hotspot (WPA2), then `reboot` | CONNECTED and an address; back on a known network after the reboot |
 | Battery | a full cell, then the phone off the charger for an hour | about 100 %, then less; under 15 % the bracket turns red and BATTERY LOW shows for 10 s |
 | Volume buttons | `ssh -t root@<ip> 'hexdump -C /dev/input/event0'`, press VOL+; then `event1` and VOL− (`-t`: through a pipe hexdump holds its output) | lines appear on each press and release (Ctrl-C to stop) |
 
@@ -129,6 +139,8 @@ keys were driven over SSH (`bh-session`); the board's own keypad is still to try
   a call and high while charging, and the curve is a typical lithium cell's, not
   this one's. Nothing powers the phone off when the cell is empty.
 - Screens make synchronous IPC calls while drawing, so a slow daemon freezes the UI.
+- Wi-Fi joins WPA2 and open networks. WPA3-only, WEP, company (EAP) and hidden
+  networks can't be joined.
 - No brightness control. The dev panel's backlight is plain GPIO; on the carrier's
   FPC2 it is GPIO12, a PWM pin, so dimming is possible once the panel moves there.
 - The 4-digit PIN is low entropy and doesn't encrypt `/data`.

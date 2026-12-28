@@ -20,6 +20,7 @@
 #include "services/pin_service.h"
 #include "services/settings_service.h"
 #include "services/theme_service.h"
+#include "services/wifi_service.h"
 
 /* The phone canvas, centred in the terminal (an SSH window may be bigger). */
 static struct ncplane *create_phone_plane(struct ncplane *std) {
@@ -128,6 +129,7 @@ int main(void) {
 
     while (!shutdown_requested) {
         int64_t loop_ms = bh_now_ms();
+        wifi_tick();
         screen_id front = bh_screen_taking_over();
         if (front >= 0 && front != current_screen) {
             bh_notify_leave(current_screen);

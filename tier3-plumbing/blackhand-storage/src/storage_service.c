@@ -27,7 +27,7 @@
  *   draft.get | draft.set {number, body}       (empty body clears it)
  *   notes.list (-> [{id, ts, title}]) | notes.get {id}
  *   notes.save {id?, text} (-> id; no id makes a new note) | notes.delete {id}
- *   settings.get {group} | settings.set {group, key, value}
+ *   settings.get {group} | settings.set {group, key, value}   (null removes the key)
  *   storage.wipe                              everything above and /data/media, gone
  */
 #define _GNU_SOURCE
@@ -1294,7 +1294,8 @@ static void settings_set(int fd, int id, cJSON *params)
 	if (!(obj = load_or_reply(fd, id, path, 0)))
 		return;
 	cJSON_DeleteItemFromObject(obj, key);
-	cJSON_AddItemToObject(obj, key, cJSON_Duplicate(value, 1));
+	if (!cJSON_IsNull(value))   /* null removes the key */
+		cJSON_AddItemToObject(obj, key, cJSON_Duplicate(value, 1));
 	if (json_size(obj) > REPLY_BYTES_MAX) {
 		cJSON_Delete(obj);
 		ipc_reply_error(fd, id, "settings too large");

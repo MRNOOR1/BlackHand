@@ -11,6 +11,7 @@ $T kill-server 2>/dev/null
 fail=0
 check() { if eval "$2" > /dev/null 2>&1; then echo "  ok   $1"; else echo "  FAIL $1"; $T capture-pane -p; fail=1; fi; }
 soon() { n=0; until eval "$1" > /dev/null 2>&1; do n=$((n+1)); [ $n -lt 50 ] || return 1; sleep 0.1; done; }
+gone() { soon "! $T capture-pane -p | grep -q \"$1\""; }
 see() { soon "$T capture-pane -p | grep -q \"$1\""; }
 # The UI drops a repeat of the same key within 45 ms, so keys are paced.
 key() { for k in "$@"; do $T send-keys "$k"; sleep 0.25; done; }
@@ -89,14 +90,50 @@ check "corrupt appearance: starts locked"      'see "HAND WHITE MODE"'
 key q e 0 0 0 0
 check "corrupt appearance: 0000 still unlocks" 'see "> SETTINGS"'
 
+python3 "$(dirname "$0")/fake_wpa.py" "$B" & wpid=$!
+soon "[ -S $B/wpa ]"
+known() { soon "grep -q \"$1\" $B/wpa-known"; }
+connectivity() { grep -q "$1" "$DATA/settings/connectivity.json"; }
+key e s s s e e                                 # settings > connectivity > Wi-Fi
+check "Wi-Fi: the network in use first, its address" 'see "WI-FI *ON" && see "10.0.0.5" && see "  Home *CONNECTED"'
+check "  the others: signal, open, one it can not join" 'see "Café 2 *||||" && see "Free *OPEN" && see "Modern *CAN"'
+key s s a                                       # Café 2: pass.Word1
+key 7 2 7 7 7 7
+sleep 1.1
+key 7 7 7 7
+check "a password: digits multitap"            'see "pass_"'
+key a
+check "  too short"                            'see "8 TO 63 CHARACTERS"'
+key 1 1 1 1 a
+check "a wrong password asks again, and Home is back" 'see "NOT JOINED. PASSWORD?" && see "1111_" && soon "! grep -q Caf $B/wpa-known"'
+key d d d d "*" e 9 e 6 6 6 7 7 7 3 1
+check "  the right one, with * and case"       'see "pass.Word1_"'
+key a
+check "joined: in use, with a new address"     'see "Café 2 *CONNECTED" && see "10.0.0.6"'
+check "  kept in storage, not the password itself" 'connectivity "\"436166c3a92032\":\"[0-9a-f]\{64\}\"" && ! connectivity Word1'
+kill $wpid; wait $wpid 2>/dev/null; python3 "$(dirname "$0")/fake_wpa.py" "$B" & wpid=$!
+check "wpa_supplicant started again: given it back" 'known "xa9 2 [0-9a-f]\{64\}"'
+key w w w a
+check "off"                                    'see "WI-FI *OFF" && see "ON AGAIN AT A RESTART" && gone "Free"'
+key a
+check "on again"                               'see "WI-FI *ON" && see "Home *CONNECTED"'
+key s s d
+check "D forgets it: asks first"               'see "FORGET Café 2?"'
+key a
+check "  forgotten"                            'soon "! connectivity 436166c3a92032" && soon "! grep -q Caf $B/wpa-known" && see "Café 2 *||||"'
+key s a
+check "an open network joins without a password" 'see "Free *CONNECTED" && known Free'
+key q q w w w q
+
 key e s e s a 0 0 0 0                           # security > white wipe > PIN
 check "wipe confirm clear & lists Notes/media" 'see "Notes, media, calls, SMS" && see "Settings and PIN" && see "\[A\] YES" && see "\[Q\] NO" && ! ($T capture-pane -p | grep -qE "WHITE WIPE|HAND WHITE|UPDATE PIN|OPEN")'
 key a                                           # confirm wipe with A
 check "factory wipe goes home"                 'see "> SETTINGS"'
 check "  and storage is back to defaults"      'grep -q "\"night_mode\":false" $DATA/settings/appearance.json && grep -q "\"timeout_sec\":60" $DATA/settings/appearance.json && [ -z "$(ls $DATA/content/contacts)" ]'
+check "  and the networks joined here are gone" 'soon "! grep -q Free $B/wpa-known" && ! connectivity open'
 check "the UI writes nothing past storage"     '[ -z "$(ls $DATA | grep -v -E "^(content|settings)$")" ]'
 
 $T kill-server
-kill $spid 2>/dev/null; wait $spid 2>/dev/null
+kill $spid $wpid 2>/dev/null; wait $spid $wpid 2>/dev/null
 [ "$fail" -eq 0 ] && echo "PASS: UI on real storage: fail-closed lock, settings, restart, PIN, auto-lock, wipe"
 exit "$fail"

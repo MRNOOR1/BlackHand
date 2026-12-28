@@ -34,14 +34,16 @@ rm -f "${DROPBEAR_DIR}"/dropbear_*_host_key
 # /etc/wpa_supplicant.conf is generated from the build environment so the SSID
 # and passphrase are never committed. Wi-Fi is the board's ONLY network path,
 # but a missing config must NEVER abort target-finalize: every failure below
-# warns and carries on. wpa_supplicant skips Wi-Fi when the file is absent.
+# warns and carries on, with a config that has no network: the phone can still
+# join one from Settings (tier 4).
 #
 # The wpa_supplicant package installs a default conf with an OPEN-network
-# catch-all (key_mgmt=NONE) that would join any open AP. Always remove it, so
-# "absent" really means "no Wi-Fi", and stale credentials from an earlier
-# build in a reused TARGET_DIR never survive an unset build.
+# catch-all (key_mgmt=NONE) that would join any open AP. Always replace it, so
+# neither that nor stale credentials from an earlier build in a reused
+# TARGET_DIR survive. It holds a credential: 0600, never briefly readable.
 WPA_CONF="${TARGET_DIR}/etc/wpa_supplicant.conf"
 rm -f "${WPA_CONF}"
+( umask 077; printf 'ctrl_interface=/run/wpa_supplicant\ncountry=AU\nap_scan=1\n' > "${WPA_CONF}" )
 
 # Credentials come from tier1-boot/wifi.env (gitignored, never copied into
 # the image); environment variables win. Lines are KEY=value, read literally
@@ -102,14 +104,8 @@ else:
 print(ssid.hex(), key)
 ')"; then
         read -r WIFI_SSID_HEX WIFI_PSK_HEX <<< "${WIFI_NET}"
-        # The file holds a credential: create it 0600 (umask first, so it is
-        # never briefly world-readable), root-owned by the image build.
-        (
-            umask 077
-            printf 'country=AU\nap_scan=1\nnetwork={\n\tssid=%s\n\tpsk=%s\n\tkey_mgmt=WPA-PSK\n\tproto=RSN\n\tpairwise=CCMP\n\tgroup=CCMP\n\tieee80211w=1\n}\n' \
-                "${WIFI_SSID_HEX}" "${WIFI_PSK_HEX}" > "${WPA_CONF}"
-        )
-        chmod 600 "${WPA_CONF}"
+        printf 'network={\n\tssid=%s\n\tpsk=%s\n\tkey_mgmt=WPA-PSK\n\tproto=RSN\n\tpairwise=CCMP\n\tgroup=CCMP\n\tieee80211w=1\n}\n' \
+            "${WIFI_SSID_HEX}" "${WIFI_PSK_HEX}" >> "${WPA_CONF}"
         echo ">>> Wi-Fi: wrote ${WPA_CONF} (mode 600, hashed PSK, country=AU)"
     else
         wifi_warn "invalid BLACKHAND_WIFI_SSID / BLACKHAND_WIFI_PSK (see error above)"
