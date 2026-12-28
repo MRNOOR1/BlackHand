@@ -12,6 +12,9 @@ cp "${GEN_DIR}/config.txt" "${BOARD_DIR}/cmdline.txt" "${BINARIES_DIR}/"
 cp "${BINARIES_DIR}"/rpi-firmware/{start4.elf,fixup4.dat} "${BINARIES_DIR}/"
 mkdir -p "${BINARIES_DIR}/overlays"
 cp -r "${BINARIES_DIR}"/rpi-firmware/overlays/. "${BINARIES_DIR}/overlays/"
+# Without a README here the firmware loads the overlays from /boot/overlays even
+# when it starts the second slot (os_prefix=b/, see bh-update).
+echo "Device tree overlays, see dtoverlay= in config.txt" > "${BINARIES_DIR}/overlays/README"
 
 # The firmware ignores every dtoverlay= line unless the base DTB has
 # __symbols__, and the Pi kernel build drops Buildroot's -@ flag. Rebuild it.
@@ -28,6 +31,7 @@ mv "${DTB}.tmp" "${DTB}"
 ' || { echo "post-image: ${DTB} has no __symbols__ mappings" >&2; exit 1; }
 
 support/scripts/genimage.sh -c "${BOARD_DIR}/genimage.cfg"
-# rcS puts /data at 1 GiB, past the image, so a reflash keeps it.
-[ "$(stat -c %s "${BINARIES_DIR}/sdcard.img")" -lt $((2097152 * 512)) ] ||
-    { echo "post-image: sdcard.img reaches 1 GiB, where /data starts" >&2; exit 1; }
+# rcS puts the second slot at 512 MiB and /data at 1 GiB, past the image, so a
+# reflash keeps /data.
+[ "$(stat -c %s "${BINARIES_DIR}/sdcard.img")" -le $((1048576 * 512)) ] ||
+    { echo "post-image: sdcard.img passes 512 MiB, where the second slot starts" >&2; exit 1; }

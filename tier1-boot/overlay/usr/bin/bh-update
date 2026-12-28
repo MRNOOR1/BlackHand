@@ -1,0 +1,68 @@
+#!/bin/sh
+# Updates over Wi-Fi: `make update` runs this on the phone. There are two
+# slots, each a kernel with its root partition:
+#   a: /boot,   partition 2 (where dd puts an image)
+#   b: /boot/b, partition 4 (made by rcS)
+# A new version goes to the slot that isn't running and is started once, on
+# trial: config.txt still names the old one, so any other restart (a crash, the
+# watchdog, the power button) goes back to it. rcS restarts after 5 minutes
+# unless it was kept.
+#   bh-update boot < tar   the kernel's files, and config.txt as config.new
+#   bh-update root < gz    the root filesystem, then restarts into it
+#   bh-update keep         keeps the version on trial
+#   bh-update trial        succeeds when the running version is on trial
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+die() { echo "bh-update: $*" >&2; exit 1; }
+
+case " $(cat /proc/cmdline) " in
+    *" root=/dev/mmcblk0p4 "*) running=b new=a dir=/boot root=/dev/mmcblk0p2 ;;
+    *) running=a new=b dir=/boot/b root=/dev/mmcblk0p4 ;;
+esac
+
+on_trial() {
+    [ -f /boot/config.txt ] || return 1
+    if grep -qx "os_prefix=b/" /boot/config.txt; then [ $running = a ]; else [ $running = b ]; fi
+}
+finish() { umount /mnt 2>/dev/null; sync; mount -o remount,ro /boot; }
+start() {
+    trap finish EXIT
+    mount -o remount,rw /boot || die "/boot is read-only"
+}
+not_on_trial() { ! on_trial || die "this version is on trial: keep it or restart first"; }
+
+case "$1" in
+boot)
+    not_on_trial
+    start
+    rm -rf "$dir/Image" "$dir/overlays" "$dir/config.new" /boot/tryboot.txt
+    mkdir -p "$dir" && tar -xo -C "$dir" || die "the boot files did not arrive whole"
+    for f in Image bcm2711-rpi-cm4.dtb overlays/README cmdline.txt config.new; do
+        [ -s "$dir/$f" ] || die "$f did not arrive"
+    done
+    [ $new = a ] || sed -i "s|root=/dev/mmcblk0p2|root=$root|" "$dir/cmdline.txt" ;;
+root)
+    not_on_trial
+    [ -b "$root" ] || die "no $root (last-boot.log says why)"
+    [ -s "$dir/config.new" ] || die "bh-update boot comes first"
+    start
+    gunzip > "$root" || die "the root filesystem did not arrive whole"
+    fsck.ext4 -fp "$root" > /dev/null && mount -t ext4 "$root" /mnt || die "the new root filesystem is damaged"
+    # What the phone made itself outside /data: who may log in, its SSH key,
+    # the last clock, the paired earphones.
+    for p in /root/.ssh /etc/dropbear /var/lib/blackhand /var/lib/bluetooth; do
+        [ -e "$p" ] || continue
+        rm -rf "/mnt$p" && mkdir -p "/mnt${p%/*}" && cp -a "$p" "/mnt$p" || die "could not copy $p"
+    done
+    umount /mnt || die "could not finish writing $root"
+    { [ $new = a ] || echo "os_prefix=b/"; cat "$dir/config.new"; } > /boot/tryboot.txt &&
+        rm "$dir/config.new" || die "could not write tryboot.txt"
+    echo "restarting into the new version, on trial"
+    ( sleep 2; kill -HUP 1 ) > /dev/null 2>&1 < /dev/null & ;;
+keep)
+    on_trial || die "nothing is on trial. This is $(grep commit= /etc/blackhand/build-id)"
+    start
+    mv /boot/tryboot.txt /boot/config.txt || die "could not switch to this version"
+    echo "kept: $(grep commit= /etc/blackhand/build-id)" ;;
+trial) on_trial ;;
+*) die "usage: bh-update boot|root|keep|trial (see make update)" ;;
+esac

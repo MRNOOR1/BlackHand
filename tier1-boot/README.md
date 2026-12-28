@@ -58,6 +58,10 @@ DSI display. The modem and call audio are in tier 7, the panel in tier 2.
    `/boot/logs/`, and remounts `/boot` read-only.
 4. `blackhand-init` starts `blackhand-svc-mgr`, and restarts it if it dies
    (it gives up after 6 deaths in a minute).
+   It also feeds the hardware watchdog: the board restarts itself when the
+   kernel is stuck for 16 s, PID 1 for 60 s, or `rcS` for 5 minutes. A kernel
+   panic restarts it after 10 s (`panic=10`). A kernel stuck before PID 1 starts
+   needs the power button.
 5. `blackhand-svc-mgr` starts `/etc/blackhand/services.conf` in order, optionally
    dropping privileges via `user = <name>` (`initgroups`/`setgid`/`setuid` +
    `PR_SET_NO_NEW_PRIVS`), and restarts each service that exits, with a backoff
@@ -85,6 +89,28 @@ leaves the data where it is. `dd` does rewrite the partition table, so at boot
 When it can't, `/data` stays a folder on the root partition, which a reflash
 erases; `last-boot.log` says why. Flash with `dd`: Raspberry Pi Imager hasn't
 been checked to leave the rest of the card alone.
+
+## Updates over Wi-Fi
+`make image TIER=N`, then `make update TIER=N HOST=<ip>`: no card to pull, and
+`/data` isn't touched. The card has two slots, each a kernel with its root
+filesystem:
+
+| Slot | Kernel, overlays, `cmdline.txt` | Root |
+|---|---|---|
+| a (where `dd` puts an image) | `/boot` | partition 2 |
+| b | `/boot/b` | partition 4, 512 MiB to 1 GiB; `rcS` makes it |
+
+`bh-update` writes the slot that isn't running, copies in what the phone made
+itself outside `/data` (`/root/.ssh`, the SSH host key, the clock, the paired
+earphones), and starts it **once** (the Pi firmware's `tryboot`): `config.txt`
+still names the old slot. `make update` keeps the new version when it answers
+over SSH. If it doesn't, any restart is back on the old one, and the phone
+restarts by itself: at once on a kernel panic, or after 5 minutes when nobody
+kept it. Its logs are then in the other slot: `mount /dev/mmcblk0p4 /mnt` (or
+`p2`).
+
+The firmware (`start4.elf`) and the CM4's bootloader aren't updated; `dd` a new
+image for those. After a `dd` the phone runs slot a.
 
 ## Getting in
 1. Before building, create `tier1-boot/wifi.env` (gitignored):
@@ -129,18 +155,23 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 - Boot scripts (`boot-scripts.sh`): `rcS` handles `LOGDIR=/boot/logs` without
   self-copy errors, skips `/boot/logs` if `/boot` fails to mount, puts
   partition 3 back and formats it only when nothing is there (fresh card,
-  reflash, another filesystem, an unsure `blkid`, a moved start), and
+  reflash, another filesystem, an unsure `blkid`, a moved start), adds
+  partition 4 only after partition 3, and
   `post-build.sh` strips matching outer quotes in `wifi.env` while preserving
-  interior quotes.
+  interior quotes. `bh-update`, with files for partitions: from slot a to b and
+  back, on trial until kept, no second update on top of a trial, and one that
+  arrives cut short changes nothing that runs.
 
 ### Device: `make device-test TIER=1 HOST=<ip>`
 | Check | Pass |
 |---|---|
 | PID 1 is blackhand-init | `/proc/1/comm` |
+| PID 1 feeds the hardware watchdog | it holds `/dev/watchdog` open |
 | service manager running | `pidof blackhand-svc-mgr` |
 | root filesystem is read-write | `/` mounted `rw` |
 | `/boot` mounted (vfat) | in `/proc/mounts` |
 | `/data` is partition 3 | `/dev/mmcblk0p3 /data ext4` in `/proc/mounts` |
+| a second system slot for updates, nothing on trial | partition 4 starts at 512 MiB; `bh-update trial` says no |
 | `/var/log` is on the SD card | not a tmpfs, not a link |
 | boot log reached ready | `Black Hand OS ready` in `last-boot.log` |
 | kernel log is being written | `init: rcS done` in `dmesg.log` |
@@ -160,13 +191,19 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 | Service manager restarts | `ssh root@<ip> 'kill $(pidof blackhand-svc-mgr)'`, then `ssh root@<ip> pidof blackhand-svc-mgr` | back within 60 s, new PID |
 | Reboot | `ssh root@<ip> reboot`, wait a minute, `ssh root@<ip> uptime` | no host-key warning, up 1-2 min |
 | Fresh flash | flash again, `ssh root@<ip>` | a new host key (warning expected) |
+| Update | `make update TIER=N HOST=<ip>`, twice (into b, then into a) | "kept: commit=…" each time; notes, contacts and earphones still there |
+| Failed update | `make update` again, Ctrl-C at "waiting for the phone", wait 7 minutes | `ssh root@<ip> cat /proc/cmdline` names the same `root=` as before the update |
+| Watchdog | `ssh root@<ip> 'sync; echo 0 > /proc/sys/kernel/panic; echo c > /proc/sysrq-trigger'` crashes the kernel and leaves it stuck | back over SSH within two minutes, without touching it |
 | Data kept | write a note, flash again, open NOTES | the note is still there |
 
 Passed on the device 2026-11-28 at `304cc19`, tagged `tier1-pass`: 13/13, the
 service manager back in ~40 s, the reboot kept the host key.
 
 ## Known issues
-- No liveness watchdog: a hung service (as opposed to one that exits) is not restarted.
+- A hung service (as opposed to one that exits) is not restarted; the watchdog
+  covers only the kernel and PID 1.
+- Updates and the watchdog haven't run on the board yet. If its bootloader is
+  too old for `tryboot`, an update just restarts into the old version.
 - If the service manager dies, init kills its services before restarting them, so
   Wi-Fi reconnects and SSH is back after about 30 s (measured on the device).
 - `/boot` (FAT, no journal) is mounted `nosuid,nodev,noexec,umask=077` during

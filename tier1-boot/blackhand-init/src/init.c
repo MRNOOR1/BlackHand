@@ -5,9 +5,12 @@
  * 2. Runs /etc/init.d/rcS and waits for it.
  * 3. Starts blackhand-svc-mgr, and restarts it if it dies.
  * 4. Shuts down on SIGTERM (reboot), SIGUSR1 (halt) or SIGUSR2 (power off),
- *    the signals BusyBox's reboot, halt and poweroff send.
+ *    the signals BusyBox's reboot, halt and poweroff send, or on SIGHUP:
+ *    reboot into the version bh-update put on trial.
+ * 5. Feeds the hardware watchdog. When the kernel or PID 1 is stuck, nothing
+ *    does, and the board restarts itself.
  *
- * Signals are blocked and taken with sigwaitinfo(), so there are no signal
+ * Signals are blocked and taken with sigtimedwait(), so there are no signal
  * handlers and no window where a signal can arrive unnoticed.
  * Messages go to the kernel log (dmesg), which rcS streams to disk.
  */
@@ -16,12 +19,16 @@
 #include "restart_policy.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/reboot.h>
+#include <linux/watchdog.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -31,9 +38,31 @@
 /* Independent 22-second client-drain budget: gives services blocked in
  * synchronous I/O or IPC calls time to handle SIGTERM before SIGKILL. */
 #define SHUTDOWN_GRACE_SEC 22
+/* PID 1 stuck this long restarts the board (a stuck kernel: 16 s, the
+ * hardware's limit). Longer than a shutdown takes. */
+#define WATCHDOG_SEC 60
+/* rcS is fed this long: it may be making the filesystem on a new card. */
+#define RCS_MAX_SEC 300
 
 static int kmsg = -1;
 #define klog(...) kmsg_log(&kmsg, "init", __VA_ARGS__)
+
+static int watchdog = -1;
+
+static void watchdog_start(void)
+{
+	int sec = WATCHDOG_SEC;
+
+	watchdog = open("/dev/watchdog", O_WRONLY | O_CLOEXEC);
+	if (watchdog < 0 || ioctl(watchdog, WDIOC_SETTIMEOUT, &sec) < 0)
+		klog("no hardware watchdog\n");
+}
+
+static void watchdog_feed(void)
+{
+	if (watchdog >= 0)
+		ioctl(watchdog, WDIOC_KEEPALIVE, 0);
+}
 
 /* Without these mounts nothing else can run, so a failure stops boot here,
  * where the kernel panic message on the serial console says why. */
@@ -84,8 +113,11 @@ static void run_rcs(void)
 	char *argv[] = { "/bin/sh", "/etc/init.d/rcS", NULL };
 	pid_t pid = spawn(argv);
 
-	if (pid > 0)
-		waitpid(pid, NULL, 0);
+	for (int i = 0; pid > 0 && waitpid(pid, NULL, WNOHANG) == 0; i++) {
+		if (i < RCS_MAX_SEC * 10)
+			watchdog_feed();
+		usleep(100000);
+	}
 	klog("rcS done\n");
 }
 
@@ -141,6 +173,7 @@ static void shut_down(int sig, pid_t svcmgr)
 		  sig == SIGUSR2 ? RB_POWER_OFF : RB_AUTOBOOT;
 
 	klog("shutting down\n");
+	watchdog_feed();
 	kill(-1, SIGTERM);
 	wait_for_exit(&svcmgr, SHUTDOWN_GRACE_SEC);
 	kill(-1, SIGKILL);
@@ -159,6 +192,9 @@ static void shut_down(int sig, pid_t svcmgr)
 	/* reboot() from PID 1 itself can panic on halt; BusyBox forks too. */
 	pid_t rpid = fork();
 	if (rpid == 0) {
+		if (sig == SIGHUP)   /* the firmware reads tryboot.txt, this once */
+			syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+				LINUX_REBOOT_CMD_RESTART2, "0 tryboot");
 		reboot(how);
 		_exit(0);
 	}
@@ -183,6 +219,7 @@ int main(void)
 	sigemptyset(&sigs);
 	sigaddset(&sigs, SIGCHLD);
 	sigaddset(&sigs, SIGTERM);
+	sigaddset(&sigs, SIGHUP);
 	sigaddset(&sigs, SIGUSR1);
 	sigaddset(&sigs, SIGUSR2);
 	sigprocmask(SIG_BLOCK, &sigs, NULL);
@@ -197,6 +234,7 @@ int main(void)
 			close(fd);
 	}
 	kmsg = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+	watchdog_start();
 	setenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin", 1);
 	setenv("HOME", "/root", 1);
 	setenv("TERM", "linux", 1);
@@ -206,16 +244,11 @@ int main(void)
 	init_try_start(&sup, now.tv_sec, start_svcmgr);
 
 	for (;;) {
-		int sig;
+		struct timespec ts = { SVCMGR_RETRY_SEC, 0 };
+		int sig = sigtimedwait(&sigs, NULL, &ts);
 
-		if (sup.retry_pending && !sup.gave_up) {
-			struct timespec ts = { SVCMGR_RETRY_SEC, 0 };
-			sig = sigtimedwait(&sigs, NULL, &ts);
-		} else {
-			sig = sigwaitinfo(&sigs, NULL);
-		}
-
-		if (sig == SIGTERM || sig == SIGUSR1 || sig == SIGUSR2)
+		watchdog_feed();
+		if (sig == SIGTERM || sig == SIGHUP || sig == SIGUSR1 || sig == SIGUSR2)
 			shut_down(sig, sup.svcmgr);
 		clock_gettime(CLOCK_MONOTONIC, &now);
 		if (sig == SIGCHLD) {

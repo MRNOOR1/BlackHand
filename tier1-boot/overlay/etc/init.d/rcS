@@ -44,6 +44,12 @@ say() { echo "$@"; echo "$@" > /dev/tty1; }
 say ">>> Black Hand OS starting"
 [ "$BOOT_MOUNTED" -eq 1 ] || say "boot: WARNING /boot did not mount"
 
+# An update on trial goes back to the old version unless it is kept in time.
+if bh-update trial; then
+    say "update: this version is on trial for 5 minutes"
+    ( sleep 300; bh-update trial && reboot ) &
+fi
+
 # /data is partition 3, from 1 GiB to the end of the card. The image ends
 # before 1 GiB (post-image.sh checks), so a reflash leaves the data alone; it
 # only rewrites the partition table, and the entry is put back here. A
@@ -79,6 +85,14 @@ mount_data() {
     mount -t ext4 -o nosuid,nodev,noexec /dev/mmcblk0p3 /data
 }
 mount_data || say "data: WARNING /data is on the root partition; a reflash erases it"
+
+# Partition 4, from 512 MiB up to /data: where bh-update puts a new version
+# while partition 2 runs. A reflash drops the entry too. Only after partition 3
+# is there: sfdisk --append gives the first free number.
+if [ -e /dev/mmcblk0p3 ] && [ ! -e /dev/mmcblk0p4 ]; then
+    echo "start=1048576, size=1048576, type=83" | sfdisk --append --no-reread /dev/mmcblk0 > /dev/null &&
+        partx --add --nr 4 /dev/mmcblk0 || say "update: WARNING no partition 4, so no updates over Wi-Fi"
+fi
 
 # No RTC: restore the last saved time if it is later than the current one,
 # then save it every 5 minutes (tmp + rename, so a power cut can't truncate it).

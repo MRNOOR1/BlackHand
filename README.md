@@ -28,6 +28,7 @@ Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
 ```
 make image TIER=1                  # -> output/tier1-sdcard.img (tiers 0..1)
 make test TIER=8                   # host tests for tiers 0..8
+make update TIER=8 HOST=<ip>       # the last image, over Wi-Fi (after one dd)
 make device-test TIER=1 HOST=<ip>  # on-device checks over SSH
 ```
 Needs Docker. Put Wi-Fi credentials in `tier1-boot/wifi.env` first (see

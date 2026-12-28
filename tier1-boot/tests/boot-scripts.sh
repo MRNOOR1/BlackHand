@@ -3,7 +3,10 @@
 #   1. rcS with LOGDIR=/boot/logs: no cp self-copy error, each log capped once.
 #   2. rcS when /boot mount fails: skips /boot/logs write and remount.
 #   3. post-build.sh quote stripping: 'a'b' preserved vs "foo" stripped.
-#   4. /data on partition 3: put back after a reflash, formatted only when empty.
+#   4. /data on partition 3: put back after a reflash, formatted only when empty;
+#      partition 4, the second slot, only once partition 3 is there.
+#   5. bh-update: a new version goes to the other slot, starts on trial, is kept
+#      or not; one that arrives broken changes nothing.
 set -eu
 
 RCS=../overlay/etc/init.d/rcS
@@ -109,7 +112,8 @@ data_case() {
     cat > "$c/bin/partx" <<EOF
 #!/bin/sh
 echo "partx \$*" >> "$c/card.log"
-: > "$c/dev/mmcblk0p3"
+[ "\$3" != "\$MOCK_NO_PART" ] || exit 1
+: > "$c/dev/mmcblk0p\$3"
 echo "\${MOCK_START:-2097152}" > "$c/sys/mmcblk0p3/start"
 EOF
     # Like the real blkid -p -o export: the partition entry always, then
@@ -148,6 +152,52 @@ check "data: blkid failing never formats" \
 MOCK_START=4096 data_case moved
 check "data: a partition 3 that doesn't start at 1 GiB is left alone" \
     '! grep -q mkfs "$c/card.log" && ! mounted_data && grep -q "does not start at 1 GiB" "$c/var/log/blackhand/last-boot.log"'
+MOCK_NO_PART=3 data_case nodata
+check "slot b: partition 4 is added after partition 3, never instead of it" \
+    '[ "$(grep -c "partx --add --nr 4" "$D/part-fresh/card.log")" = 1 ] && ! grep -q "nr 4" "$c/card.log"'
+
+# Case 5: bh-update, with folders and files standing in for the partitions.
+U="$D/update"
+mkdir -p "$U/bin" "$U/boot/overlays" "$U/mnt" "$U/dev" "$U/new/overlays" "$U/root/.ssh" "$U/etc/blackhand"
+for f in boot new; do
+    for n in Image bcm2711-rpi-cm4.dtb overlays/README; do echo "$f $n" > "$U/$f/$n"; done
+    echo "root=/dev/mmcblk0p2 rootwait=10" > "$U/$f/cmdline.txt"
+done
+echo "kernel=Image" > "$U/boot/config.txt"
+echo "new=1" > "$U/new/config.new"
+echo "my key" > "$U/root/.ssh/authorized_keys"
+echo "commit=new" > "$U/etc/blackhand/build-id"
+for cmd in mount umount fsck.ext4 sync; do printf '#!/bin/sh\nexit 0\n' > "$U/bin/$cmd"; done
+chmod +x "$U/bin/"*
+sed -e "s|^PATH=.*|PATH=$U/bin:\$PATH|" -e "s|/boot|$U/boot|g" -e "s|/mnt|$U/mnt|g" \
+    -e "s|-b \"\$root\"|-e \"\$root\"|" -e "s|root=/dev/mmcblk0p\([24]\) ;;|root=$U/dev/p\1 ;;|" \
+    -e "s|/proc/cmdline|$U/cmdline|" -e "s|/root/.ssh|$U/root/.ssh|" -e "s|kill -HUP 1|echo tryboot > $U/restarted|" \
+    -e "s|/etc/blackhand|$U/etc/blackhand|g" -e 's|sleep 2|sleep 0|' \
+    ../overlay/usr/bin/bh-update > "$U/bh-update"
+upd() { sh "$U/bh-update" "$@" > "$U/out" 2>&1; }
+runs() { echo "console=x root=/dev/mmcblk0p$1 rw" > "$U/cmdline"; }
+new_boot() { tar -C "$U/new" -cf - . | upd boot; }
+new_root() { echo "$1" | gzip | upd root && for _ in 1 2 3 4 5; do [ -e "$U/restarted" ] && break; sleep 0.2; done; }
+: > "$U/dev/p2"; : > "$U/dev/p4"
+runs 2
+check "update: nothing is on trial at first" '! upd trial && ! upd keep && grep -q "nothing is on trial" "$U/out"'
+check "  the root filesystem alone is refused" '! new_root v2 && [ ! -s "$U/dev/p4" ]'
+check "  boot files cut short are refused, the running ones untouched" \
+    '! head -c 100 "$U/new/Image" | upd boot && grep -q "boot Image" "$U/boot/Image" && [ ! -e "$U/boot/tryboot.txt" ]'
+check "  a root filesystem cut short never starts" \
+    'new_boot && ! { echo v2 | gzip | head -c 15 | upd root; } && [ ! -e "$U/restarted" ] && [ ! -e "$U/boot/tryboot.txt" ]'
+check "  from slot a: into b, its cmdline names partition 4, started once" \
+    'new_boot && new_root v2 && [ -e "$U/restarted" ] && grep -q "new Image" "$U/boot/b/Image" && grep -q "dev/p4" "$U/boot/b/cmdline.txt" && [ "$(cat "$U/dev/p4")" = v2 ] && [ "$(cat "$U/boot/tryboot.txt")" = "$(printf "os_prefix=b/\nnew=1")" ]'
+check "  config.txt still starts the old version" '[ "$(cat "$U/boot/config.txt")" = "kernel=Image" ]'
+check "  the SSH key is in the new version" 'find "$U/mnt" -name authorized_keys | xargs grep -q "my key"'
+runs 4
+check "  on b: on trial, and no second update on top" 'upd trial && ! new_boot && grep -q "on trial" "$U/out"'
+check "  kept: config.txt starts b from now on" 'upd keep && ! upd trial && grep -qx "os_prefix=b/" "$U/boot/config.txt" && [ ! -e "$U/boot/tryboot.txt" ]'
+rm -f "$U/restarted"; echo "new=2" > "$U/new/config.new"
+check "  from b back into a, whose config names no prefix" \
+    'new_boot && new_root v3 && [ "$(cat "$U/dev/p2")" = v3 ] && [ "$(cat "$U/boot/tryboot.txt")" = "new=2" ] && grep -q "mmcblk0p2" "$U/boot/cmdline.txt" && grep -q "os_prefix=b/" "$U/boot/config.txt"'
+runs 2
+check "  on trial in a, then kept" 'upd trial && upd keep && [ "$(cat "$U/boot/config.txt")" = "new=2" ] && ! upd trial'
 
 # Case 3: post-build.sh quote stripping on synthetic temp wifi.env (never touching repo wifi.env).
 PB="$D/pb"
@@ -164,5 +214,5 @@ expected_psk=$(python3 -I -c 'import hashlib; print(hashlib.pbkdf2_hmac("sha1", 
 check "post-build.sh strips matching \"foo\" and preserves 'a'b'pass1234'" \
     'grep -q "ssid=$expected_ssid" "$PB/target/etc/wpa_supplicant.conf" && grep -q "psk=$expected_psk" "$PB/target/etc/wpa_supplicant.conf"'
 
-[ "$fail" -eq 0 ] && echo "PASS: rcS /boot fallback, /data partition, post-build quote stripping"
+[ "$fail" -eq 0 ] && echo "PASS: rcS /boot fallback, /data partition, updates, post-build quote stripping"
 exit "$fail"
