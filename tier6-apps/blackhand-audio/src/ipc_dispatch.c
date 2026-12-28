@@ -324,11 +324,14 @@ static void handle_memo_list(int fd, cJSON *req) {
    earphones can't play and record at once: playing stops. */
 static void handle_memo_record(int fd, cJSON *req) {
     char name[32], path[sizeof(MEMOS_DIR) + 40];
-    time_t now = time(NULL);
+    time_t t = time(NULL);
     struct tm tm;
-    localtime_r(&now, &tm);
-    strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S.wav", &tm);
-    snprintf(path, sizeof(path), "%s/%s", MEMOS_DIR, name);
+    do {   /* a memo already has this second (two quick ones): the next free one */
+        localtime_r(&t, &tm);
+        strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S.wav", &tm);
+        snprintf(path, sizeof(path), "%s/%s", MEMOS_DIR, name);
+        t++;
+    } while (access(path, F_OK) == 0);
     audio_play_stop();
     mkdir(MEDIA_DIR, 0700);
     mkdir(MEMOS_DIR, 0700);

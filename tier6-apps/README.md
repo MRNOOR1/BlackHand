@@ -24,7 +24,7 @@ given to it are file names only: a path is refused.
 | `music.list {folder?}` | the folders in `music/` (as `name/`), then its `.mp3` and 16-bit `.wav` files, sorted by name (at most 150, names up to 120 bytes); with `folder`, that folder's files. One level: folders in a folder aren't listed |
 | `music.play {name, folder?}` | plays it, then the ones after it in that folder; a file that can't be played is skipped |
 | `memo.list` | `[{name, secs}]` in `memos/`, newest first (at most 100) |
-| `memo.record` | stops playing, records a new memo from the earphones' microphone, named by its start time (`2026-12-12_14-05-33.wav`); returns `{name}` |
+| `memo.record` | stops playing, records a new memo from the earphones' microphone, named by its start time (`2026-12-12_14-05-33.wav`; the next free second if there is one already); returns `{name}` |
 | `record_stop` | stops it; the WAV is finished then. A memo cut off by power loss still plays, to where it was cut |
 | `memo.play {name}`, `memo.delete {name}` | as named; not while recording |
 | `play_pause`, `play_resume`, `play_stop` | as named |
