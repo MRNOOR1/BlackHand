@@ -33,7 +33,7 @@ What the carrier wires to each CM4 GPIO:
 | 5, 8–11, 13, 19, 26 | the LoRa radio (reset, SPI0, DIO0–2), parked |
 | 12 | the FPC2 panel's backlight (a PWM pin) |
 | 14, 15 | UART0, the P1 serial console |
-| 16, 25 | VOL−, VOL+ (buttons to ground, 100 kΩ pull-ups) |
+| 16, 25 | VOL−, VOL+ (buttons to ground, 100 kΩ pull-ups; `config.txt` `gpio-key` overlays 114/115, `CONFIG_KEYBOARD_GPIO=y`) |
 | 17, 27 | FPC2, the touch controller |
 | 18, 23, 24 | the modem's power key, reset and flight mode |
 | 20, 21 | the FPC2 panel's reset and DC |
@@ -103,6 +103,8 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 | dropbear runs with keys only | `-s` on its command line |
 | clock set from the network | the year is after 2025, within 60 s (ntpd needs Wi-Fi and DNS first) |
 | host key is on the SD card | `/etc/dropbear/dropbear_ed25519_host_key` |
+| two gpio-keys (the volume buttons) | two `button` devices bound to `gpio-keys` |
+|   labelled volume-down and volume-up | their device-tree labels |
 | a killed service is restarted | `udhcpc` is back with a new PID within 5 s |
 
 ### By hand

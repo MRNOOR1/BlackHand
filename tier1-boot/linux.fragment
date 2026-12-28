@@ -12,6 +12,8 @@ CONFIG_NLS_CODEPAGE_437=y
 CONFIG_NLS_ISO8859_1=y
 CONFIG_FW_LOADER=y
 CONFIG_MODULE_COMPRESS_NONE=y
+# Carrier volume buttons (config.txt): built in because there is no udev.
+CONFIG_KEYBOARD_GPIO=y
 
 # The Pi defconfig builds ~1,800 modules (93 MB). These areas are the bulk
 # of them and nothing on the phone uses them. Staging stays: the bcm2835

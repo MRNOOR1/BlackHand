@@ -19,6 +19,8 @@ check "dropbear runs with keys only"     sh -c 'tr "\0" " " < /proc/$(pidof -s d
 n=0; while [ "$(date +%Y)" -le 2025 ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done
 check "clock set from the network"      [ "$(date +%Y)" -gt 2025 ]
 check "host key is on the SD card"       [ -s /etc/dropbear/dropbear_ed25519_host_key ]
+check "two gpio-keys (the volume buttons)" sh -c '[ "$(ls /sys/bus/platform/drivers/gpio-keys | grep -c button)" = 2 ]'
+check "  labelled volume-down and volume-up" sh -c 'cat /proc/device-tree/button@*/key/label | tr "\0" " " | grep -q "volume-down volume-up"'
 
 # The service manager restarts a service that dies. udhcpc is safe to kill:
 # the address it leased stays on wlan0. (Killing the service manager itself
