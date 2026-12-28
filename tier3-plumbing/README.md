@@ -12,8 +12,9 @@ modem writes call and SMS history).
 |---|---|
 | `blackhand-ipc/` | `libblackhand-ipc.a`: length-prefixed JSON over Unix sockets, `ipc_reply`, `ipc_call`, cJSON, E.164 numbers. Linked into every daemon; on the device only `bh-ipc` is installed |
 | `bh-ipc` | `bh-ipc storage contacts.list`: one request from the shell, for testing without the UI. `-` reads the JSON from stdin, for use over ssh |
-| `blackhand-storage/` | the storage daemon on `/run/bh-storage.sock` |
-| `services.conf` | starts storage |
+| `blackhand-storage/` | the storage daemon on `/run/bh-storage.sock` (runs as `bh-storage`) |
+| `services.conf` | starts storage as `user = bh-storage` |
+| `overlay/etc/init.d/S20-storage` | sets `0700` `bh-storage` ownership on `/data` and `1775` `bh-ipc` on `/run` |
 
 ## Data layout
 ```
@@ -22,7 +23,7 @@ modem writes call and SMS history).
 /data/content/numbers/<E.164>/calls.json  that number's calls
 /data/content/draft.json                  the one unsent SMS
 /data/content/notes.json                  [{id, ts, text}], last edited first
-/data/settings/<group>.json               appearance, sound, security, connectivity
+/data/settings/<group>.json               appearance, sound, security, connectivity, phone
 ```
 - History is keyed by number, never by contact. A contact only puts a name on a
   number, so saving, renaming or deleting one never touches history.
@@ -34,17 +35,32 @@ modem writes call and SMS history).
 The full method list is at the top of `storage_service.c`.
 
 ## Contracts
-- **IPC:** one message is at most 32 KB. Every client socket times out after 20 s;
-  daemons answer each request with bounded work. A broken frame closes the stream.
-  `ipc_call` is safe to call from several threads at once.
-- **Storage:** every write is atomic (tmp, fsync, rename, fsync dir). `/data` and
-  everything in it is owner-only (0700 directories, 0600 files). A file that exists
-  but doesn't parse is an error, never "empty", and is never overwritten. Each
-  number keeps its newest 60 SMS and 200 calls, and history and the thread list
-  drop their oldest entries until they fit one reply. 256 KB is held back so
-  history can still be written when `/data` is full. `storage.wipe` erases
-  everything, corrupt files included, and `/data/media` (tier 6's music and
-  voice memos, the one part of `/data` storage doesn't write).
+- **IPC:** one message is at most 32 KB. Every client socket enforces a 20 s
+  `CLOCK_MONOTONIC` deadline across `send_msg`/`recv_msg` (overridable via
+  `SO_SNDTIMEO`/`SO_RCVTIMEO`); daemons serve one request per accepted connection
+  with bounded work. Sockets are created with `SOCK_CLOEXEC` and owned by group
+  `bh-ipc` (`0660` when present, `0600` otherwise). A broken frame closes the
+  stream. `ipc_call` is safe to call from several threads at once.
+- **Storage:** `blackhand-storage` is the single schema-aware JSON daemon for
+  `/data/content` and `/data/settings` (never SQLite), running unprivileged as
+  `bh-storage` (`user = bh-storage` in `services.conf`, `PR_SET_NO_NEW_PRIVS`).
+  `storage.wipe` and `settings.set` on the `security` group verify `SO_PEERCRED`
+  (allowing `uid == 0` / same-UID host tests and denying other non-root peers
+  with `"permission denied"`).
+  Every write is atomic (tmp with `O_NOFOLLOW`, fsync, rename, fsync dir).
+  `/data`, `/data/content`, `/data/settings`, and `/data/media` directories are
+  owner-only (`0700`), and JSON files under `content/` and `settings/` are
+  `0600` (media files under `/data/media`, e.g. `scp *.mp3` uploads, are exempt
+  from `0600`). A file that exists, is 0 bytes, oversized (> 512 KB), or doesn't
+  parse is an error (`"file unreadable"`), never "empty", and is never
+  overwritten. Each number keeps its newest 60 SMS and 200 calls (up to 1000
+  distinct number directories), and history, `calls_recent`, and the thread list
+  drop their oldest entries until they fit one reply (`<= 31 KB`). Pre-`country_iso`
+  national threads/calls/contacts fall back cleanly on read/mark/delete. 256 KB
+  is held back in `.reserve` so history can still be written when `/data` is
+  full. `storage.wipe` erases everything, corrupt files included, plus
+  `/data/media` (tier 6's music and voice memos, recreating `/data/media/{music,memos}`
+  at `0700` when `/data/media` was present).
 
 ## Tests
 ### Host: `make test TIER=3`
