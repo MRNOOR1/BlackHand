@@ -15,7 +15,8 @@ gone() { soon "! $T capture-pane -p | grep -q \"$1\""; }
 see() { soon "$T capture-pane -p | grep -q \"$1\""; }
 # The UI drops a repeat of the same key within 45 ms, so keys are paced.
 key() { for k in "$@"; do $T send-keys "$k"; sleep 0.25; done; }
-ui() { $T new-session -d -x 30 -y 17 "$B/ui/blackhand-ui 2>> $B/ui.log"; }
+# Right after a kill-server tmux can still be closing, and refuses.
+ui() { soon '$T new-session -d -x 30 -y 17 "$B/ui/blackhand-ui 2>> $B/ui.log"'; }
 storage() { "$B/storage" 2>> "$B/storage.log" & spid=$!; soon "[ -S $B/bh-storage.sock ]"; }
 
 export LANG=C.UTF-8 HOME="$B"
