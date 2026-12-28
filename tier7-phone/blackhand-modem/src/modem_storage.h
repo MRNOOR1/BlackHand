@@ -15,9 +15,10 @@
 void storage_record_call(const char *number, const char *direction,
                          const char *outcome, long ts, int duration);
 
-/* 0 only after storage acknowledges persistence; otherwise -1. */
+/* 0 only after storage acknowledges persistence; otherwise -1.
+ * ts: when it was sent (epoch seconds), or 0 for now. */
 int storage_record_sms(const char *number, const char *direction,
-                        const char *body);
+                        const char *body, long ts);
 
 #endif
 

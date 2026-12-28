@@ -12,7 +12,7 @@
 static atomic_int write_failure;
 int storage_write_failed(void) { return atomic_load(&write_failure); }
 
-#define STORAGE_SOCK "/run/bh-storage.sock"
+#define STORAGE_SOCK IPC_RUN_DIR "/bh-storage.sock"
 
 static int rpc_fire(const char *method, cJSON *params /* owned */)
 {
@@ -58,7 +58,7 @@ void storage_record_call(const char *number, const char *direction,
 }
 
 int storage_record_sms(const char *number, const char *direction,
-                        const char *body)
+                        const char *body, long ts)
 {
 	if (!number || !number[0]) {
 		fprintf(stderr, "blackhand-modem: sms not recorded (no number)\n");
@@ -68,5 +68,6 @@ int storage_record_sms(const char *number, const char *direction,
 	cJSON_AddStringToObject(p, "number", number);
 	cJSON_AddStringToObject(p, "direction", direction);
 	cJSON_AddStringToObject(p, "body", body ? body : "");
+	if (ts > 0) cJSON_AddNumberToObject(p, "ts", (double)ts);
 	return rpc_fire("history.add_sms", p);
 }

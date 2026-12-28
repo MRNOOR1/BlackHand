@@ -1,13 +1,15 @@
-# Tier 7 host tests: modem history writes, SMS draft, GPS parsing.
+# Tier 7 host tests: SMS PDUs, modem replies, the software serial and history
+# writes. The daemon itself is driven by tier 8's UI test, with a fake modem.
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -O2
 IPC = ../../tier3-plumbing/blackhand-ipc/src
-UI = ../../tier4-ui/blackhand-ui/src
-PHONE = ../ui
 MODEM = ../blackhand-modem/src
-CPPFLAGS += -I$(IPC) -I$(UI) -I$(UI)/services -I$(PHONE)/services -I$(MODEM)
+CPPFLAGS += -I$(IPC) -I$(MODEM)
 BUILD_DIR = build
-BINS = $(addprefix $(BUILD_DIR)/,modem-storage.bin draft.bin gps.bin)
+BINS = $(addprefix $(BUILD_DIR)/,pdu.bin parse.bin modem-storage.bin softserial.bin)
+
+# The PDU decoder reads what the network sends: checked for overruns.
+SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
 
 .PHONY: check clean
 check: $(BINS)
@@ -17,10 +19,12 @@ $(BUILD_DIR):
 	mkdir -p $@
 $(BUILD_DIR)/modem-storage.bin: test_modem_storage.c $(MODEM)/modem_storage.c $(IPC)/cJSON.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
-$(BUILD_DIR)/draft.bin: test_draft.c $(PHONE)/services/draft_service.c $(PHONE)/services/file_store.c $(IPC)/cJSON.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CPPFLAGS) '-DSMS_DRAFT_PATH="draft.json"' $^ -o $@
-$(BUILD_DIR)/gps.bin: test_gps.c $(MODEM)/gps_service.c | $(BUILD_DIR)
+$(BUILD_DIR)/pdu.bin: test_pdu.c $(MODEM)/pdu.c | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(SANITIZE) $(CPPFLAGS) $^ -o $@
+$(BUILD_DIR)/parse.bin: test_parse.c $(MODEM)/parse.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ -o $@
+$(BUILD_DIR)/softserial.bin: test_softserial.c $(MODEM)/at.c $(MODEM)/parse.c | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(SANITIZE) $(CPPFLAGS) test_softserial.c $(MODEM)/parse.c -o $@
 
 clean:
 	rm -rf $(BUILD_DIR)

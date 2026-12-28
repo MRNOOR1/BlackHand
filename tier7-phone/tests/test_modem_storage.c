@@ -13,7 +13,7 @@ int ipc_request(const char *path, const char *json, char *out, size_t size) {
     return IPC_OK;
 }
 int main(void) {
-    assert(storage_record_sms("+1234", "in", "hello") == 0);
-    for (mode = 1; mode < 4; mode++) assert(storage_record_sms("+1234", "in", "hello") != 0);
+    assert(storage_record_sms("+1234", "in", "hello", 0) == 0);
+    for (mode = 1; mode < 4; mode++) assert(storage_record_sms("+1234", "in", "hello", 1700000000) != 0);
     puts("PASS: modem distinguishes transport, RPC, and malformed-response failures");
 }
