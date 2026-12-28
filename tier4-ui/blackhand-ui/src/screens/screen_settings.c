@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include "config.h"
@@ -15,10 +16,14 @@
 #include "services/settings_service.h"
 #include "services/theme_service.h"
 #include "services/pin_service.h"
+#include "services/wifi_service.h"
 #include "ipc.h"
 #include "ui-ipcs/storage_ipc.h"
 
 #define MAX_SUBMENU_ITEMS 8
+#ifndef DATA_DIR
+#define DATA_DIR "/data"
+#endif
 
 typedef enum {
     SETT_MODE_MAIN,
@@ -283,53 +288,46 @@ static void draw_connectivity(struct ncplane *phone) {
     ghost_softkeys(phone, "[Back]", "[Open]");
 }
 
-static void read_build_id(char *out, size_t out_sz, int max_cols) {
-    bh_utf8_fit(out, out_sz, "host", max_cols);
+static void read_build_id(char *version, size_t version_size, char *built, size_t built_size) {
+    char line[64], tier[8] = "-", commit[32] = "", date[11] = "-";
     FILE *f = fopen("/etc/blackhand/build-id", "r");
-    if (!f) return;
-
-    char line[64], tier[64] = "", commit[64] = "", first[64] = "";
-    while (fgets(line, sizeof(line), f)) {
-        line[strcspn(line, "\r\n")] = '\0';
-        if (!first[0] && line[0]) snprintf(first, sizeof(first), "%s", line);
-        if (strncmp(line, "tier=", 5) == 0)
-            snprintf(tier, sizeof(tier), "%s", line + 5);
-        else if (strncmp(line, "commit=", 7) == 0)
-            snprintf(commit, sizeof(commit), "%s", line + 7);
+    while (f && fgets(line, sizeof(line), f)) {
+        sscanf(line, "tier=%7s", tier);
+        sscanf(line, "commit=%31s", commit);
+        sscanf(line, "built=%10s", date);
     }
-    fclose(f);
-
-    char combined[140] = "";
-    if (tier[0] && commit[0])
-        snprintf(combined, sizeof(combined), "T%.15s %.31s", tier, commit);
-    else if (tier[0])
-        snprintf(combined, sizeof(combined), "T%.31s", tier);
-    else if (commit[0])
-        snprintf(combined, sizeof(combined), "%.31s", commit);
-    else if (first[0])
-        snprintf(combined, sizeof(combined), "%.63s", first);
-
-    if (combined[0])
-        bh_utf8_fit(out, out_sz, combined, max_cols);
+    if (f) fclose(f);
+    snprintf(version, version_size, "T%s %s", tier, commit);
+    snprintf(built, built_size, "%s", date);
 }
 
 static void draw_info(struct ncplane *phone) {
+    static char version[48], built[16], ip[16], space[16];
+    static int64_t next_ms;
     unsigned rows, cols;
     ncplane_dim_yx(phone, &rows, &cols);
-    int width = INNER_WIDTH(cols);
-    (void)rows;
+    char shown[64];
 
+    if (bh_now_ms() >= next_ms) {
+        struct statvfs v;
+        next_ms = bh_now_ms() + 2000;
+        read_build_id(version, sizeof(version), built, sizeof(built));
+        snprintf(ip, sizeof(ip), "%s", wifi_status().ip);
+        if (statvfs(DATA_DIR, &v) == 0)
+            snprintf(space, sizeof(space), "%.1f GB", (double)v.f_bavail * (double)v.f_frsize / 1e9);
+        else
+            snprintf(space, sizeof(space), "-");
+    }
     bh_header(phone, "SYSTEM INFO");
-
-    char build_id[32];
-    read_build_id(build_id, sizeof(build_id), width - 12);
+    bh_utf8_fit(shown, sizeof(shown), version, INNER_WIDTH(cols) - 12);
 
     int row = CONTENT_START_ROW + 3;
     ghost_label_value(phone, row,     CONTENT_COL, CONTENT_COL + 12, "MODEL", "BlackHand OS");
-    ghost_label_value(phone, row + 1, CONTENT_COL, CONTENT_COL + 12, "VERSION", "Phase 1");
-    ghost_label_value(phone, row + 2, CONTENT_COL, CONTENT_COL + 12, "PLATFORM", "CM4");
-    ghost_label_value(phone, row + 3, CONTENT_COL, CONTENT_COL + 12, "DISPLAY", "240x280");
-    ghost_label_value(phone, row + 4, CONTENT_COL, CONTENT_COL + 12, "BUILD", build_id);
+    ghost_label_value(phone, row + 1, CONTENT_COL, CONTENT_COL + 12, "PLATFORM", "CM4");
+    ghost_label_value(phone, row + 2, CONTENT_COL, CONTENT_COL + 12, "VERSION", shown);
+    ghost_label_value(phone, row + 3, CONTENT_COL, CONTENT_COL + 12, "BUILT", built);
+    ghost_label_value(phone, row + 4, CONTENT_COL, CONTENT_COL + 12, "ADDRESS", ip[0] ? ip : "-");
+    ghost_label_value(phone, row + 5, CONTENT_COL, CONTENT_COL + 12, "FREE", space);
 
     ghost_softkeys(phone, "[Back]", "");
 }

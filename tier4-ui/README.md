@@ -22,7 +22,7 @@ Tier 8 (`tier8-phone-apps/ui/`).
 | `overlay/etc/blackhand/session-cmd` | tier 2 `bh-session` drop-in (`exec /usr/bin/blackhand-ui`) |
 | `blackhand-ui/src/` | the UI (CMake, `-Wall -Wextra`), 30×17 grid |
 | `main.c`, `ui.c`, `ui.h` | event loop, key filter (`bh_should_dispatch_key`), and `bh_screen_t` screen registration table |
-| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, Wi-Fi under it, System Info reading `/etc/blackhand/build-id`, Power Off) |
+| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, Wi-Fi under it, System Info (the build, the IP address, the space left on `/data`), Power Off) |
 | `services/` | independent `appearance`/`security`/`sound` settings, PIN + persisted `fail_count` lockout, theme, multitap text entry, and Wi-Fi (`wifi_service.c`, wpa_supplicant's control socket) |
 | `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | border, status strip, header/footer rules, UTF-8 `wcwidth()` clipping/sanitization (`bh_utf8_fit`, `bh_sanitize`), list rows, and popups |
 | `ui-ipcs/storage_ipc.c` | the UI's calls to storage over `ipc_call()` |
@@ -103,6 +103,7 @@ the PIN.
   - Wi-Fi, against `fake_wpa.py`: the list, a password typed in multitap, a
     wrong one asks again, a joined network kept and given back after a restart,
     off and on, forget, an open network
+  - system info: the address and the free space
   - factory wipe clears content area, lists Notes/media/calls/SMS, confirms on `A`, resets storage to defaults
   - nothing in `/data` outside storage's folders
 

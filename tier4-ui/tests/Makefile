@@ -24,7 +24,7 @@ build/storage: ../../tier3-plumbing/blackhand-storage/src/storage_service.c $(LI
 build/test_pin: test_pin.c $(UI)/services/pin_service.c $(LIB)
 	mkdir -p build
 	$(CC) $(CFLAGS) -I$(IPC) -I$(UI) -I$(UI)/services -DDATA_DIR='"$(B)/data"' -DIPC_RUN_DIR='"$(B)"' $^ $(CRYPTO) -o $@
-build/test_ui_unit: test_ui_unit.c $(UI)/ui.c $(UI)/draw_utils.c $(UI)/bh_skin.c $(UI)/platform/hardware.c $(UI)/services/multitap_service.c $(UI)/services/theme_service.c $(UI)/services/settings_service.c $(LIB)
+build/test_ui_unit: test_ui_unit.c $(UI)/ui.c $(UI)/draw_utils.c $(UI)/bh_skin.c $(UI)/platform/hardware.c $(UI)/services/multitap_service.c $(UI)/services/theme_service.c $(UI)/services/settings_service.c $(UI)/services/wifi_service.c $(LIB)
 	mkdir -p build
 	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -DIPC_RUN_DIR='"$(B)"' \
 		$^ $(NCURSES_LIBS) $(CRYPTO) -o $@
@@ -32,7 +32,7 @@ build/test_ui_unit: test_ui_unit.c $(UI)/ui.c $(UI)/draw_utils.c $(UI)/bh_skin.c
 build/ui/blackhand-ui: $(UI_SRCS) $(LIB)
 	mkdir -p build/ui
 	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -DIPC_RUN_DIR='"$(B)"' \
-		-DBATTERY_MV='"$(B)/batter[y]"' -DBATTERY_POLL_MS=100 -DWPA_SOCK='"$(B)/wpa"' \
+		-DBATTERY_MV='"$(B)/batter[y]"' -DBATTERY_POLL_MS=100 -DWPA_SOCK='"$(B)/wpa"' -DDATA_DIR='"$(B)/data"' \
 		$^ $(NCURSES_LIBS) $(CRYPTO) -o $@
 
 clean:

@@ -123,7 +123,9 @@ key a
 check "  forgotten"                            'soon "! connectivity 436166c3a92032" && soon "! grep -q Caf $B/wpa-known" && see "Café 2 *||||"'
 key s a
 check "an open network joins without a password" 'see "Free *CONNECTED" && known Free'
-key q q w w w q
+key q q s e
+check "system info: the address and the free space" 'see "VERSION *T" && see "ADDRESS *10.0.0" && see "FREE *[0-9.]* GB"'
+key q w w w w q
 
 key e s e s a 0 0 0 0                           # security > white wipe > PIN
 check "wipe confirm clear & lists Notes/media" 'see "Notes, media, calls, SMS" && see "Settings and PIN" && see "\[A\] YES" && see "\[Q\] NO" && ! ($T capture-pane -p | grep -qE "WHITE WIPE|HAND WHITE|UPDATE PIN|OPEN")'
