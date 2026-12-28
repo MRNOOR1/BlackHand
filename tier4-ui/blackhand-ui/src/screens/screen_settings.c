@@ -131,10 +131,13 @@ static int truncate_logs(void) {
 /* Returns 1 if the wipe completed, 0 if anything was left behind: a caller
  * must tell the user, never report a wipe that half-happened. */
 static int wipe_phone_data(void) {
+    int wait = ipc_wait_ms;
     bh_run_pre_wipe();
 
+    ipc_wait_ms = 0;   /* a card full of music takes a while: wait for the real answer */
     int all_ok = storage_ipc_wipe() == 0;
     if (bh_run_wipe() != 0) all_ok = 0;
+    ipc_wait_ms = wait;
     if (truncate_logs() != 0) all_ok = 0;
 
     if (all_ok) {
