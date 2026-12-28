@@ -138,6 +138,7 @@ static void draw_list(struct ncplane *phone, int bottom, int width) {
         char date[16] = "", title[41];
         if (i == 0) {
             snprintf(title, sizeof(title), "NEW NOTE");
+            if (s_count == MAX_NOTES) snprintf(date, sizeof(date), "FULL");
         } else {
             when(date, sizeof(date), s_notes[i - 1].ts);
             const char *t = s_notes[i - 1].title;
@@ -251,7 +252,8 @@ static screen_id screen_notes_input(uint32_t key) {
         if (s_selected < s_count) s_selected++;
         break;
     case KEY_ACTION_PRIMARY: case KEY_SOFT_RIGHT_ACTION: case NCKEY_ENTER: case '\n':
-        if (s_reachable) open_note();
+        /* Storage would refuse one more: don't let it be typed. */
+        if (s_reachable && (s_selected > 0 || s_count < MAX_NOTES)) open_note();
         break;
     case KEY_ACTION_SECONDARY:
         s_asking_delete = s_selected > 0;
