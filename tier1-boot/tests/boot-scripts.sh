@@ -3,6 +3,7 @@
 #   1. rcS with LOGDIR=/boot/logs: no cp self-copy error, each log capped once.
 #   2. rcS when /boot mount fails: skips /boot/logs write and remount.
 #   3. post-build.sh quote stripping: 'a'b' preserved vs "foo" stripped.
+#   4. /data on partition 3: put back after a reflash, formatted only when empty.
 set -eu
 
 RCS=../overlay/etc/init.d/rcS
@@ -51,6 +52,8 @@ EOF
         -e "s|/tmp/blackhand-logs.XXXXXX|$c/tmp/blackhand-logs.XXXXXX|g" \
         -e "s|/dev/kmsg|$c/dev/kmsg|g" \
         -e "s|/dev/tty1|$c/dev/tty1|g" \
+        -e "s|/dev/mmcblk0|$c/dev/mmcblk0|g" \
+        -e "s|/sys/class/block|$c/sys|g" \
         -e "s|/root|$c/root|g" \
         -e "s|/etc/init.d/S|$c/etc/init.d/S|g" \
         -e "s|/etc/blackhand/build-id|$c/etc/blackhand/build-id|g" \
@@ -93,6 +96,59 @@ PATH="$C3/bin:$PATH" MOCK_MOUNT_RC=1 sh "$C3/rcS" > "$C3/rcS.out" 2>&1 || rc=$?
 wait
 check "rcS /boot mount failure with ro /var falls back to /run without touching /boot" '[ "$rc" -eq 0 ] && [ ! -e "$C3/boot/logs" ] && [ -f "$C3/run/blackhand-logs/last-boot.log" ]'
 
+# Case 4: /data on partition 3. Stand-ins log what would touch the card; partx
+# makes the partition appear, starting at MOCK_START.
+data_case() {
+    c="$D/part-$1"
+    prep_rcs_case "$c"
+    mkdir -p "$c/var/log/blackhand" "$c/sys/mmcblk0p3"
+    : > "$c/dev/mmcblk0"
+    for cmd in sfdisk mkfs.ext4 fsck.ext4; do
+        printf '#!/bin/sh\necho "%s $*" >> "%s/card.log"\n' "$cmd" "$c" > "$c/bin/$cmd"
+    done
+    cat > "$c/bin/partx" <<EOF
+#!/bin/sh
+echo "partx \$*" >> "$c/card.log"
+: > "$c/dev/mmcblk0p3"
+echo "\${MOCK_START:-2097152}" > "$c/sys/mmcblk0p3/start"
+EOF
+    # Like the real blkid -p -o export: the partition entry always, then
+    # whatever it found inside.
+    cat > "$c/bin/blkid" <<EOF
+#!/bin/sh
+echo "DEVNAME=\$3"
+echo "PART_ENTRY_NUMBER=3"
+[ -n "\$MOCK_TYPE" ] && echo "TYPE=\$MOCK_TYPE"
+[ -n "\$MOCK_LABEL" ] && echo "LABEL=\$MOCK_LABEL"
+[ -n "\$MOCK_PTTYPE" ] && echo "PTTYPE=\$MOCK_PTTYPE"
+exit "\${MOCK_BLKID_RC:-0}"
+EOF
+    chmod +x "$c/bin/"*
+    : > "$c/card.log"
+    PATH="$c/bin:$PATH" sh "$c/rcS" > "$c/rcS.out" 2>&1 || true
+    wait
+}
+mounted_data() { grep -q "mmcblk0p3 $c/data" "$c/mount.log"; }
+
+data_case fresh
+check "data: a fresh card gets partition 3 at 1 GiB, a new filesystem, mounted" \
+    'grep -q "sfdisk --append --no-reread" "$c/card.log" && grep -q "partx --add --nr 3" "$c/card.log" && grep -q "mkfs.ext4 -q -L bh-data" "$c/card.log" && mounted_data'
+MOCK_TYPE=ext4 MOCK_LABEL=bh-data data_case reflash
+check "data: after a reflash the entry is put back, nothing formatted, checked, mounted" \
+    'grep -q "partx --add" "$c/card.log" && ! grep -q mkfs "$c/card.log" && grep -q "fsck.ext4 -p" "$c/card.log" && mounted_data'
+MOCK_TYPE=vfat MOCK_LABEL=PHOTOS data_case foreign
+check "data: another filesystem there is left alone and not mounted" \
+    '! grep -q mkfs "$c/card.log" && ! mounted_data && grep -q "holds something else" "$c/var/log/blackhand/last-boot.log"'
+MOCK_PTTYPE=dos data_case nested
+check "data: a partition table inside is left alone" \
+    '! grep -q mkfs "$c/card.log" && ! mounted_data'
+MOCK_BLKID_RC=8 data_case unsure
+check "data: blkid failing never formats" \
+    '! grep -q mkfs "$c/card.log" && ! mounted_data'
+MOCK_START=4096 data_case moved
+check "data: a partition 3 that doesn't start at 1 GiB is left alone" \
+    '! grep -q mkfs "$c/card.log" && ! mounted_data && grep -q "does not start at 1 GiB" "$c/var/log/blackhand/last-boot.log"'
+
 # Case 3: post-build.sh quote stripping on synthetic temp wifi.env (never touching repo wifi.env).
 PB="$D/pb"
 mkdir -p "$PB/target/etc"
@@ -108,5 +164,5 @@ expected_psk=$(python3 -I -c 'import hashlib; print(hashlib.pbkdf2_hmac("sha1", 
 check "post-build.sh strips matching \"foo\" and preserves 'a'b'pass1234'" \
     'grep -q "ssid=$expected_ssid" "$PB/target/etc/wpa_supplicant.conf" && grep -q "psk=$expected_psk" "$PB/target/etc/wpa_supplicant.conf"'
 
-[ "$fail" -eq 0 ] && echo "PASS: rcS /boot fallback and post-build quote stripping"
+[ "$fail" -eq 0 ] && echo "PASS: rcS /boot fallback, /data partition, post-build quote stripping"
 exit "$fail"

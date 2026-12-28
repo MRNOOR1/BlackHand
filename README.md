@@ -26,12 +26,13 @@ Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
 ## Use
 ```
 make image TIER=1                  # -> output/tier1-sdcard.img (tiers 0..1)
-make test TIER=7                   # host tests for tiers 0..7
+make test TIER=8                   # host tests for tiers 0..8
 make device-test TIER=1 HOST=<ip>  # on-device checks over SSH
 ```
 Needs Docker. Put Wi-Fi credentials in `tier1-boot/wifi.env` first (see
 `tier1-boot/README.md`).
 
-**Flash:** write `output/tierN-sdcard.img` to the SD card (Raspberry Pi Imager, or
-`dd`). Then copy your SSH public key to the card's boot partition as
-`authorized_keys`.
+**Flash:** write `output/tierN-sdcard.img` to the SD card with `dd`. Then copy
+your SSH public key to the card's boot partition as `authorized_keys`. `/data`
+is its own partition past the image, so a reflash keeps it
+(`tier1-boot/README.md`).

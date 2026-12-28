@@ -44,19 +44,45 @@ DSI display. The modem and call audio are in tier 7, the panel in tier 2.
 
 ## Boot flow
 1. `init=/sbin/blackhand-init` in `cmdline.txt` makes our binary PID 1.
-   Buildroot installs no init of its own (`BR2_INIT_NONE`).
-2. `blackhand-init` mounts `/proc /sys /dev/pts /dev/shm /run /tmp` and runs `rcS`.
+   Buildroot installs no init of its own (`BR2_INIT_NONE`). The kernel builds
+   from a pinned commit tarball verified against `patches/linux/linux.hash`
+   (`BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`), with `CONFIG_KEYBOARD_GPIO=y` built in
+   and `config.txt` enabling `enable_uart=1` and the two `gpio-key` overlays
+   (`volume-down` on GPIO16 key 114, `volume-up` on GPIO25 key 115).
+2. `blackhand-init` mounts `/proc /sys /dev/pts /dev/shm /run /tmp` (`MS_NOEXEC`
+   and `size=` caps on tmpfs) and runs `rcS`.
 3. `rcS` sets the hostname, mounts `/boot` (`nosuid,nodev,noexec,umask=077`),
-   rotates the logs, starts the kernel-log stream, restores the clock, loads the
+   rotates the logs, mounts `/data` (below), starts the kernel-log stream, restores the clock, loads the
    Wi-Fi driver, installs and removes `/boot/authorized_keys`, runs every
    `/etc/init.d/SNN-*` in name order, copies pre-network `last-boot.log` to
    `/boot/logs/`, and remounts `/boot` read-only.
 4. `blackhand-init` starts `blackhand-svc-mgr`, and restarts it if it dies
    (it gives up after 6 deaths in a minute).
-5. `blackhand-svc-mgr` starts `/etc/blackhand/services.conf` in order and restarts
-   each service that exits, with a backoff of 0, 1, 2, 4, 8, 16, then 30 s.
-   Tier 1's services: `wpa_supplicant`, `udhcpc`, `ntpd` (the clock; there is no
-   RTC), `dropbear`.
+5. `blackhand-svc-mgr` starts `/etc/blackhand/services.conf` in order, optionally
+   dropping privileges via `user = <name>` (`initgroups`/`setgid`/`setuid` +
+   `PR_SET_NO_NEW_PRIVS`), and restarts each service that exits, with a backoff
+   of 0, 1, 2, 4, 8, 16, then 30 s (`STABLE_SEC = 10` resets backoff).
+   Tier 1's services: `wpa_supplicant` (WPA2-PSK/CCMP, `ieee80211w=1`),
+   `udhcpc`, `ntpd` (the clock; there is no RTC), `dropbear` (`-s -j -k -T 3`).
+   `post-build.sh` locks `root` to `!` in `/etc/shadow` and creates `0700`
+   `/data` and `/etc/dropbear`.
+
+## The data partition
+`/data` (contacts, SMS, notes, settings, music, memos) is partition 3, from
+1 GiB to the end of the card, and is **not in the image**. The image ends
+before 1 GiB (`post-image.sh` fails the build otherwise), so flashing with `dd`
+leaves the data where it is. `dd` does rewrite the partition table, so at boot
+`rcS`:
+- puts partition 3 back at 1 GiB if it is missing (`sfdisk --append`, then
+  `partx --add`), without formatting;
+- formats it (`mkfs.ext4 -L bh-data`) only when `blkid -p` finds no filesystem
+  at all; one with another type or label, a start other than 1 GiB, or an unsure
+  `blkid` is left alone;
+- runs `fsck.ext4 -p` and mounts it on `/data` (`nosuid,nodev,noexec`).
+
+When it can't, `/data` stays a folder on the root partition, which a reflash
+erases; `last-boot.log` says why. Flash with `dd`: Raspberry Pi Imager hasn't
+been checked to leave the rest of the card alone.
 
 ## Getting in
 1. Before building, create `tier1-boot/wifi.env` (gitignored):
@@ -81,12 +107,28 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 ## Tests
 ### Host: `make test TIER=1`
 - Restart policy (`selftest.c`): backoff 0, 1, 2, 4, 8, 16, then 30 s; init gives
-  up after 6 deaths in a minute and forgets them after the minute.
-- The real service manager (`svc-mgr.sh`), against a crashing, a steady and a
-  missing service:
+  up after 6 deaths in a minute, forgets them after the minute, and resets
+  `window_start` when `deaths == 0` at `t=55..61`.
+- Init supervisor (`test_init_supervisor.c`): reaps the whole `-old` process
+  group before respawn, retries `fork() == -1`, and honors `RestartGuard`
+  exhaustion.
+- The real service manager (`svc-mgr.sh`):
   - a crashing service is restarted with backoff, and its exit reason is logged
-  - a steady service is started once, with its arguments
+  - `STABLE_SEC` (10 s) resets backoff to 0 s after an 11 s run
+  - unknown config keys (`restart_delay = 5`) do not clobber `restart`
+  - a steady service is started once, with its arguments, even with closed parent
+    stdin/stdout FDs (`0<&- 1>&-`)
   - a missing program's failure is in its own log, and it is not restarted
+  - `user =` rejects unknown users (exit 127 logged) and drops privileges cleanly
+    when run as root; invalid service names (`/` and `..`) are ignored
+- Boot log capture (`rcs-logs.sh`): `rcS` opens logs with `>>` (`O_APPEND`) so
+  `cap_logs` never leaves NUL holes under a live writer.
+- Boot scripts (`boot-scripts.sh`): `rcS` handles `LOGDIR=/boot/logs` without
+  self-copy errors, skips `/boot/logs` if `/boot` fails to mount, puts
+  partition 3 back and formats it only when nothing is there (fresh card,
+  reflash, another filesystem, an unsure `blkid`, a moved start), and
+  `post-build.sh` strips matching outer quotes in `wifi.env` while preserving
+  interior quotes.
 
 ### Device: `make device-test TIER=1 HOST=<ip>`
 | Check | Pass |
@@ -95,6 +137,7 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 | service manager running | `pidof blackhand-svc-mgr` |
 | root filesystem is read-write | `/` mounted `rw` |
 | `/boot` mounted (vfat) | in `/proc/mounts` |
+| `/data` is partition 3 | `/dev/mmcblk0p3 /data ext4` in `/proc/mounts` |
 | `/var/log` is on the SD card | not a tmpfs, not a link |
 | boot log reached ready | `Black Hand OS ready` in `last-boot.log` |
 | kernel log is being written | `init: rcS done` in `dmesg.log` |
@@ -113,6 +156,7 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
 | Service manager restarts | `ssh root@<ip> 'kill $(pidof blackhand-svc-mgr)'`, then `ssh root@<ip> pidof blackhand-svc-mgr` | back within 60 s, new PID |
 | Reboot | `ssh root@<ip> reboot`, wait a minute, `ssh root@<ip> uptime` | no host-key warning, up 1-2 min |
 | Fresh flash | flash again, `ssh root@<ip>` | a new host key (warning expected) |
+| Data kept | write a note, flash again, open NOTES | the note is still there |
 
 Passed on the device 2026-11-28 at `304cc19`, tagged `tier1-pass`: 13/13, the
 service manager back in ~40 s, the reboot kept the host key.

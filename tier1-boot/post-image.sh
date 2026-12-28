@@ -28,3 +28,6 @@ mv "${DTB}.tmp" "${DTB}"
 ' || { echo "post-image: ${DTB} has no __symbols__ mappings" >&2; exit 1; }
 
 support/scripts/genimage.sh -c "${BOARD_DIR}/genimage.cfg"
+# rcS puts /data at 1 GiB, past the image, so a reflash keeps it.
+[ "$(stat -c %s "${BINARIES_DIR}/sdcard.img")" -lt $((2097152 * 512)) ] ||
+    { echo "post-image: sdcard.img reaches 1 GiB, where /data starts" >&2; exit 1; }

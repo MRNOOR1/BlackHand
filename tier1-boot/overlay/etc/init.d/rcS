@@ -44,6 +44,42 @@ say() { echo "$@"; echo "$@" > /dev/tty1; }
 say ">>> Black Hand OS starting"
 [ "$BOOT_MOUNTED" -eq 1 ] || say "boot: WARNING /boot did not mount"
 
+# /data is partition 3, from 1 GiB to the end of the card. The image ends
+# before 1 GiB (post-image.sh checks), so a reflash leaves the data alone; it
+# only rewrites the partition table, and the entry is put back here. A
+# filesystem is made only where blkid finds neither a filesystem (TYPE) nor a
+# partition table (PTTYPE); it always reports the partition entry itself.
+DATA_START=2097152   # sectors of 512 bytes: 1 GiB
+mount_data() {
+    [ -e /dev/mmcblk0 ] || return 1
+    if [ ! -e /dev/mmcblk0p3 ]; then
+        echo "start=$DATA_START, type=83" | sfdisk --append --no-reread /dev/mmcblk0 > /dev/null &&
+            partx --add --nr 3 /dev/mmcblk0 || return 1
+        say "data: partition 3 put back"
+    fi
+    if [ "$(cat /sys/class/block/mmcblk0p3/start)" != "$DATA_START" ]; then
+        say "data: WARNING partition 3 does not start at 1 GiB"
+        return 1
+    fi
+    probe=$(blkid -p -o export /dev/mmcblk0p3) || {
+        say "data: WARNING blkid could not read partition 3; left alone"
+        return 1
+    }
+    if ! echo "$probe" | grep -qE '^(TYPE|PTTYPE)='; then
+        mkfs.ext4 -q -L bh-data /dev/mmcblk0p3 || return 1
+        say "data: new filesystem on partition 3"
+    elif ! echo "$probe" | grep -qx 'TYPE=ext4' ||
+         ! echo "$probe" | grep -qx 'LABEL=bh-data'; then
+        say "data: WARNING partition 3 holds something else; left alone"
+        return 1
+    else
+        fsck.ext4 -p /dev/mmcblk0p3 > /dev/null
+        [ $? -lt 4 ] || say "data: WARNING fsck left errors on partition 3"
+    fi
+    mount -t ext4 -o nosuid,nodev,noexec /dev/mmcblk0p3 /data
+}
+mount_data || say "data: WARNING /data is on the root partition; a reflash erases it"
+
 # No RTC: restore the last saved time if it is later than the current one,
 # then save it every 5 minutes (tmp + rename, so a power cut can't truncate it).
 if [ -f "$CLOCK" ] && read -r t < "$CLOCK" && [ "$t" -gt "$(date +%s)" ] 2>/dev/null; then
