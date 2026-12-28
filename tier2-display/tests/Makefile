@@ -1,8 +1,10 @@
 # Tier 2 host tests:
 # - both panel init sequences turn into blobs the kernel driver can consume
 #   (mkpanelbin.py re-parses its own output)
-# - fbfill fills a fake 240x280 XRGB8888 framebuffer (stride 960) completely,
-#   in the right byte order, and rejects an unknown colour
+# - fbfill fills 32-bpp and 16-bpp framebuffers completely in the right byte
+#   order, handles named colours, rejects unknown colour/bpp, leaves no tmp files
+# - tmux.conf disables Ctrl-b bindings; bh-session supervises crashing commands
+#   with bounded backoff + log capture and falls back on unknown TERM
 FILL = FB=build/fb SYS=build/sys sh ../overlay/usr/bin/fbfill
 
 .PHONY: check clean
@@ -16,7 +18,9 @@ check:
 	test "$$(od -An -tx1 -N4 build/fb | tr -d ' ')" = 0d0c0b00
 	test "$$(od -An -tx1 -j268796 build/fb | tr -d ' ')" = 0d0c0b00
 	! $(FILL) purple 2> /dev/null
-	@echo "PASS: panel blobs, fbfill"
+	sh fbfill.sh
+	sh session.sh
+	@echo "PASS: panel blobs, fbfill, tmux.conf, bh-session"
 
 clean:
 	rm -rf build

@@ -16,9 +16,10 @@ its pins clash with the carrier (below); a panel comes back on FPC2.
 | `blackhand-panel/` | `panel.txt` → `panel.bin`, generated at kernel build and linked in (`CONFIG_EXTRA_FIRMWARE`) |
 | `linux.fragment` | SPI, DRM `panel-mipi-dbi`, fbdev console, gpio backlight, 8x16 font |
 | `S30-display` | logs fb geometry, paints the strip below the text grid, disables blanking |
+| `tmux.conf` | locks down keybindings (`unbind-key -a`, `prefix None`), sets `tmux-256color`, `status off`, `escape-time 0` |
 | `services.conf` | `tty1`: `bh-session --tty1`, the panel's view of the session, restarted if it exits. It first detaches any tty1 client left by a service manager that died |
-| `bh-session` | the one definition of the session (30×17). Below Tier 4 it shows the build stamp |
-| `fbfill` | fills the whole framebuffer with one colour, for checking the panel by eye |
+| `bh-session` | the one definition of the session (30×17) with unknown-`TERM` terminfo fallback (`tmux-256color`, `xterm-256color`, `xterm`, `vt100`, `linux`). Runs `/etc/blackhand/session-cmd` (`BH_SESSION_CMD`) with `1..30` s exponential crash backoff (resetting after `>= 10` s runtime) and stderr logged to `/var/log/blackhand/session.log` (`BH_SESSION_LOG`); below Tier 4 it shows `/etc/blackhand/build-id` |
+| `fbfill` | fills the whole framebuffer (`16` or `32` bpp) with one colour, for checking the panel by eye |
 
 ## Panel wiring (dev, header-wired to SPI0: not in the image)
 To bring it back on a board without these clashes, `config.txt` held:
@@ -62,8 +63,8 @@ For the NV3030B fallback panel, point `BLACKHAND_PANEL_SEQUENCE` in
 - Both panel sequences (`panel.txt`, `panel-nv3030b.txt`) turn into blobs, and
   `mkpanelbin.py` re-parses its own output. A broken sequence fails here, not in
   the kernel build.
-- `fbfill` fills a fake 240×280 XRGB8888 framebuffer (stride 960) to the last
-  byte, in B G R X order, and rejects an unknown colour.
+- `fbfill` fills fake 240×280 XRGB8888 (32 bpp) and RGB565 (16 bpp) framebuffers to the last byte, handles named colours, rejects unsupported BPP and unknown colours, and leaves no `/tmp` temp files behind.
+- `tmux.conf` disables `Ctrl-b c`/`d` keybindings; `bh-session` supervises crashing `BH_SESSION_CMD` with backoff + `BH_SESSION_LOG` capture and falls back on unknown `TERM`.
 
 ### Device: `make device-test TIER=2 HOST=<ip>`
 Runs tier 1's checks first, then:
@@ -79,7 +80,7 @@ The last check restarts whatever runs in the session (from tier 4 on, the UI).
 ### By eye
 | Check | How | Pass |
 |---|---|---|
-| The session over SSH | `ssh -t root@<ip> bh-session` | the build stamp (or the UI), 30×17; detach with Ctrl-b d |
+| The session over SSH | `ssh -t root@<ip> bh-session` | the build stamp (or the UI), 30×17; `Ctrl-b` bindings are disabled (`~.` closes SSH) |
 | Panel fills (with a panel) | `ssh root@<ip> fbfill cycle` | red, green, blue, white, black each fill the whole panel |
 | Session on the panel (with a panel) | look at the panel after boot | the same screen as over SSH |
 
