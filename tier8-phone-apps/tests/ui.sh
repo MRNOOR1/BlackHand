@@ -151,6 +151,10 @@ key q 3
 check "CONTACTS lists them"                    'see "NEW CONTACT" && see "Mum"'
 key a B o b s 0 4 1 2 5 5 5 0 0 0 a
 check "a new contact saved, A to Z"            'see "> Bob" && contact "\"name\":\"Bob\""'
+key 6
+check "a digit jumps to its letters: 6 to Mum" 'see "> Mum"'
+key 2
+check "  and 2 back to Bob"                    'see "> Bob"'
 key a
 check "a contact: CALL, MESSAGE, EDIT, DELETE" 'see "> CALL" && see "DELETE" && see "0412555000"'
 key s s a d d d R o b a

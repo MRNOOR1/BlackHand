@@ -1,5 +1,6 @@
 /* CONTACTS: names on numbers, kept by storage.
- *   List: NEW CONTACT, then A to Z. W/S pick, A opens, Q home.
+ *   List: NEW CONTACT, then A to Z. W/S pick, a digit jumps to its letters,
+ *   A opens, Q home.
  *   A contact: W/S pick CALL, MESSAGE, EDIT or DELETE (asks first), A does
  *   it, Q back.
  *   New or edit: W/S switch between NAME and NUMBER. Name: digits multitap,
@@ -50,6 +51,8 @@ static void load(void) {
 static const phone_contact_t *picked(void) {
     return s_selected > 0 && s_selected <= phone_contacts_n ? &phone_contacts[s_selected - 1] : NULL;
 }
+
+static const char *name_at(int i) { return i ? phone_contacts[i - 1].name : ""; }
 
 static screen_id open_edit(const char *name, const char *number, const char *original) {
     snprintf(s_name, sizeof(s_name), "%s", name);
@@ -252,6 +255,8 @@ static screen_id screen_contacts_input(uint32_t key) {
         s_action = 0;
         s_view = CONTACT;
         break;
+    default:
+        s_selected = multitap_jump(key, name_at, phone_contacts_n + 1, s_selected);
     }
     return s_self;
 }

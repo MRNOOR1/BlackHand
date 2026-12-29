@@ -47,7 +47,7 @@ conversation; NOT SENT if it gave up, and the text goes back to the draft.
 ## CONTACTS
 | Where | Keys |
 |---|---|
-| The list | NEW CONTACT, then A to Z; the picked one's number below. A opens, Q home |
+| The list | NEW CONTACT, then A to Z; the picked one's number below. A digit jumps to its letters: 5 to J, again to K, then L. A opens, Q home |
 | A contact | W/S pick CALL, MESSAGE, EDIT or DELETE (asks first), A does it, Q back |
 | New or edit | W/S switch NAME and NUMBER. Name: multitap, E or `#` case. Number: digits, `+` first. D deletes, A saves, Q cancels |
 
@@ -74,7 +74,7 @@ as the modem:
   draft; a conversation deleted.
 - An SMS from a name ("My Bank") is a conversation under that name, with no
   reply.
-- CONTACTS: added (in order), opened, renamed, deleted; MESSAGE and CALL from
+- CONTACTS: added (in order), found by a letter's digit, opened, renamed, deleted; MESSAGE and CALL from
   one.
 - Settings > Sound: a low ringer rings at the lowest volume and a call has its
   own; SILENT is kept, and a call then comes up without ringing.
@@ -98,4 +98,4 @@ Needs a SIM and Tier 7's checks passing.
 
 ## Not done yet
 - A second (waiting) call, and a list of all calls beyond the last 30.
-- Searching contacts; importing them.
+- Importing contacts.
