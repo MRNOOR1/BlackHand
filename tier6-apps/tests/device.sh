@@ -23,6 +23,8 @@ mkdir -p /data/media/music/zz-folder && mv $T /data/media/music/zz-folder/
 check "music.list lists a folder"        sh -c 'bh-ipc audio music.list | grep -q "\"zz-folder/\""'
 check "music.list lists a folder's tracks" sh -c 'echo "{\"folder\":\"zz-folder\"}" | bh-ipc audio music.list - | grep -q zz-device-test.wav'
 check "a path as folder is refused"      sh -c '! echo "{\"folder\":\"../memos\"}" | bh-ipc audio music.list -'
+check "status has a track's length"      sh -c 'bh-ipc audio status | grep -q "\"length_ms\":"'
+check "play_next answers"                audio play_next
 check "a track in a folder plays, or says no earphones" sh -c 'echo "{\"name\":\"zz-device-test.wav\",\"folder\":\"zz-folder\"}" | bh-ipc audio music.play - | grep -q "ok\|no earphones"'
 audio play_stop >/dev/null
 rm -rf /data/media/music/zz-folder

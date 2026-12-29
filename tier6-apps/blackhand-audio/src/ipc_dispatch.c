@@ -9,6 +9,7 @@
  *                     the ones after it in that folder
  *   play_pause      — pause current playback (real pause, byte-offset held)
  *   play_resume     — resume from where pause held
+ *   play_next, play_previous — the track after or before, in its folder
  *   play_stop       — stop playback entirely
  *   memo.list       — [{name, secs}] in /data/media/memos, newest first
  *   memo.record     — stops playing, records a new memo; returns its name
@@ -18,7 +19,8 @@
  *   volume          — set master volume ({"volume": 0–100})
  *   status          — returns
  *     { "playing": bool, "paused": bool, "recording": bool,
- *       "elapsed_ms": int, "record_ms": int, "volume": int,
+ *       "elapsed_ms": int, "length_ms": int (0: not known), "record_ms": int,
+ *       "level": the loudest recorded since last asked (0–100), "volume": int,
  *       "dir": "music"|"memos"|"", "folder": its folder in music or "",
  *       "name": the track, "error": "" or why
  *       playing stopped early, e.g. "NO EARPHONES" }
@@ -66,6 +68,8 @@ static void handle_music_play(int fd, cJSON *req);
 static void handle_play_pause(int fd, cJSON *req);
 static void handle_play_resume(int fd, cJSON *req);
 static void handle_play_stop(int fd, cJSON *req);
+static void handle_play_next(int fd, cJSON *req);
+static void handle_play_previous(int fd, cJSON *req);
 static void handle_memo_list(int fd, cJSON *req);
 static void handle_memo_record(int fd, cJSON *req);
 static void handle_memo_play(int fd, cJSON *req);
@@ -86,6 +90,8 @@ static struct handler table[] = {
     {"play_pause",    handle_play_pause},
     {"play_resume",   handle_play_resume},
     {"play_stop",     handle_play_stop},
+    {"play_next",     handle_play_next},
+    {"play_previous", handle_play_previous},
     {"memo.list",     handle_memo_list},
     {"memo.record",   handle_memo_record},
     {"memo.play",     handle_memo_play},
@@ -233,7 +239,7 @@ static cJSON *list_tracks(const char *dir, int max, int folders) {
         if (audio_is_track(e->d_name)) {
             if ((names[n] = strdup(e->d_name))) n++;
         } else if (folders && audio_is_folder(e->d_name)) {
-            snprintf(folder, sizeof(folder), "%s/", e->d_name);
+            snprintf(folder, sizeof(folder), "%.*s/", TRACK_NAME_MAX - 1, e->d_name);
             if ((names[n] = strdup(folder))) n++;
         }
     }
@@ -288,6 +294,16 @@ static void handle_play_resume(int fd, cJSON *req) {
 
 static void handle_play_stop(int fd, cJSON *req) {
     audio_play_stop();
+    send_result(fd, req, "ok");
+}
+
+static void handle_play_next(int fd, cJSON *req) {
+    audio_play_skip(1);
+    send_result(fd, req, "ok");
+}
+
+static void handle_play_previous(int fd, cJSON *req) {
+    audio_play_skip(-1);
     send_result(fd, req, "ok");
 }
 
@@ -389,7 +405,9 @@ static void handle_status(int fd, cJSON *req) {
     cJSON_AddBoolToObject  (s, "recording",  audio_is_recording());
     cJSON_AddBoolToObject  (s, "record_error", audio_record_error());
     cJSON_AddNumberToObject(s, "elapsed_ms", audio_play_elapsed_ms());
+    cJSON_AddNumberToObject(s, "length_ms",  audio_play_length_ms());
     cJSON_AddNumberToObject(s, "record_ms",  audio_record_elapsed_ms());
+    cJSON_AddNumberToObject(s, "level",      audio_record_level());
     cJSON_AddNumberToObject(s, "volume",     audio_get_volume());
     char dir[8], folder[TRACK_NAME_MAX + 1], name[TRACK_NAME_MAX + 1], error[32];
     audio_play_track(dir, sizeof(dir), folder, sizeof(folder), name, sizeof(name), error, sizeof(error));

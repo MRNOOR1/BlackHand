@@ -14,7 +14,7 @@
 #include "cJSON.h"
 #include "ipc_dispatch.h"
 #include "audio_alsa.h"
-#define SOCKET_PATH "/run/bh-audio.sock"
+#define SOCKET_PATH IPC_RUN_DIR "/bh-audio.sock"
 #define BUFFER_SIZE 8192
 
 static volatile sig_atomic_t stopping;

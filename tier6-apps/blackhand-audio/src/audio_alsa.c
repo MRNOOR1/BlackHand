@@ -159,6 +159,7 @@ typedef struct {
     uint32_t left;          /* WAV data bytes not read yet */
     long rate;
     int channels;
+    int64_t length_ms;      /* 0 when not known */
 } track;
 
 static uint32_t le32(const uint8_t *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
@@ -180,7 +181,9 @@ static int wav_open(track *t, const char *path) {
                 fseek(t->f, here, SEEK_SET);
             }
             t->left = size;
-            return fmt ? 0 : -1;
+            if (!fmt || t->rate <= 0) return -1;
+            t->length_ms = (int64_t)size * 1000 / (2 * t->channels * (int64_t)t->rate);
+            return 0;
         }
         if (!memcmp(h, "fmt ", 4) && size >= 16) {
             if (fread(h, 1, 16, t->f) != 16) return -1;
@@ -202,6 +205,8 @@ static int track_open(track *t, const char *path) {
     if (!(t->mh = mpg123_new(NULL, NULL)) || mpg123_open(t->mh, path) != MPG123_OK ||
         mpg123_getformat(t->mh, &t->rate, &t->channels, &enc) != MPG123_OK)
         return -1;
+    off_t samples = mpg123_length(t->mh);   /* from the file's size when its header doesn't say */
+    if (samples > 0 && t->rate > 0) t->length_ms = (int64_t)samples * 1000 / t->rate;
     mpg123_format_none(t->mh);   /* the same rate and channels, as 16-bit */
     return mpg123_format(t->mh, t->rate, t->channels, MPG123_ENC_SIGNED_16) == MPG123_OK ? 0 : -1;
 }
@@ -248,6 +253,7 @@ static const char     *pb_error = "";          /* why playing last stopped early
    bumped by (now - play_start_mono_ms) whenever we read or transition. */
 static int64_t         pb_position_ms = 0;
 static int64_t         pb_play_start_mono_ms = 0;
+static int64_t         pb_length_ms = 0;
 
 /* Compute the live position. Caller must hold pb_lock. */
 static int64_t pb_live_position_ms_locked(void) {
@@ -280,6 +286,9 @@ static int pb_play_track(const char *path) {
         pb_set_error("CAN'T PLAY");
         return 0;
     }
+    pthread_mutex_lock(&pb_lock);
+    pb_length_ms = t.length_ms;
+    pthread_mutex_unlock(&pb_lock);
     for (;;) {
         pthread_mutex_lock(&pb_lock);
         while (pb_state == PB_PAUSED && !pb_stop_request && !pb_skip)
@@ -336,13 +345,17 @@ static void *pb_thread_main(void *arg) {
         char next[TRACK_NAME_MAX + 1];
         int go_on = ok && !pb_stop_request && pb_music_folder() &&
                     neighbour(pb_dir, pb_name, pb_skip < 0 ? -1 : 1, next, sizeof(next));
+        if (!go_on && ok && !pb_stop_request && pb_skip < 0) {   /* back from the first: it again */
+            snprintf(next, sizeof(next), "%s", pb_name);
+            go_on = 1;
+        }
         if (go_on) {
             snprintf(pb_name, sizeof(pb_name), "%s", next);
             /* A skip while paused plays. A pause in the track's last moments
                (it ends the drain) stays: the next track waits for resume. */
             if (pb_skip) pb_state = PB_PLAYING;
             pb_skip = 0;
-            pb_position_ms = 0;
+            pb_position_ms = pb_length_ms = 0;
             pb_play_start_mono_ms = mono_ms();
         }
         pthread_mutex_unlock(&pb_lock);
@@ -397,7 +410,7 @@ int audio_play(const char *dir, const char *name) {
     snprintf(pb_dir, sizeof(pb_dir), "%s", dir);
     snprintf(pb_name, sizeof(pb_name), "%s", name);
     pb_error = "";
-    pb_position_ms = 0;
+    pb_position_ms = pb_length_ms = 0;
     pb_play_start_mono_ms = mono_ms();
     pb_stop_request = 0;
     pb_skip = 0;
@@ -460,6 +473,7 @@ int audio_play_stop(void) {
     /* Always join. pb_join_thread reaps a naturally-finished thread
        (pb_thread_id stays set until joined) and is a no-op when idle. */
     pb_join_thread();
+    pb_set_error("");
     return 0;
 }
 
@@ -483,6 +497,13 @@ int audio_play_elapsed_ms(void) {
     pthread_mutex_unlock(&pb_lock);
     if (e < 0) e = 0;
     return (int)e;
+}
+
+int audio_play_length_ms(void) {
+    pthread_mutex_lock(&pb_lock);
+    int64_t l = pb_state == PB_IDLE ? 0 : pb_length_ms;
+    pthread_mutex_unlock(&pb_lock);
+    return (int)l;
 }
 
 void audio_play_track(char *dir_out, size_t dir_size, char *folder_out, size_t folder_size,
@@ -509,6 +530,7 @@ typedef enum { RC_IDLE, RC_RECORDING } rc_state_t;
 static pthread_mutex_t rc_lock = PTHREAD_MUTEX_INITIALIZER;
 static rc_state_t      rc_state = RC_IDLE;
 static int rc_failed = 0;
+static int rc_peak = 0;   /* the loudest sample since audio_record_level() */
 
 static pthread_t       rc_thread_id = 0;
 static int             rc_stop_request = 0;
@@ -548,7 +570,7 @@ static int rc_open_pcm(uint32_t *sample_rate_out, uint16_t *channels_out) {
 
 static void *rc_thread_main(void *arg) {
     (void)arg;
-    uint8_t buf[REC_PERIOD * 4]; /* up to 2 channels * 16-bit */
+    int16_t buf[REC_PERIOD * 2]; /* up to 2 channels */
     int failed = 0;
     int first_bytes_logged = 0;
     int zero_reads = 0;
@@ -620,6 +642,13 @@ static void *rc_thread_main(void *arg) {
             continue;
         }
         zero_reads = 0;
+
+        int peak = 0;
+        for (snd_pcm_sframes_t i = 0; i < n * rc_channels; i++)
+            if (abs(buf[i]) > peak) peak = abs(buf[i]);
+        pthread_mutex_lock(&rc_lock);
+        if (peak > rc_peak) rc_peak = peak;
+        pthread_mutex_unlock(&rc_lock);
 
         size_t bytes = (size_t)n * rc_channels * (REC_BITS / 8);
         if (wav_file_append(rc_file, buf, bytes, rc_channels, &rc_data_bytes) != 0) {
@@ -733,6 +762,14 @@ int audio_record_elapsed_ms(void) {
     int64_t e = rc_state == RC_RECORDING ? mono_ms() - rc_record_start_mono_ms : 0;
     pthread_mutex_unlock(&rc_lock);
     return (int)e;
+}
+
+int audio_record_level(void) {
+    pthread_mutex_lock(&rc_lock);
+    int level = rc_peak * 100 / 32768;
+    rc_peak = 0;
+    pthread_mutex_unlock(&rc_lock);
+    return level;
 }
 
 int audio_is_recording(void) {

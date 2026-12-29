@@ -11,7 +11,7 @@ and Tier 5 (the earphones, through bluez-alsa).
 | Item | Role |
 |---|---|
 | `blackhand-audio/` | daemon on `/run/bh-audio.sock`: plays to the earphones (`plug:bluealsa`, the last connected) and records from their microphone (`bluealsa:PROFILE=sco`); volume |
-| `ui/` | the NOTES, MUSIC and MEMOS screens; `module.cmake` compiles them into the tier 4 UI, where they register on the home menu |
+| `ui/` | the NOTES, MUSIC and MEMOS screens (`audio.c`: what the last two share); `module.cmake` compiles them into the tier 4 UI, where they register on the home menu |
 | `linux.fragment` | `uinput` built in: bluetoothd makes the earphones' buttons an input device with it |
 | `services.conf` | starts audio |
 
@@ -28,8 +28,9 @@ given to it are file names only: a path is refused.
 | `record_stop` | stops it; the WAV is finished then. A memo cut off by power loss still plays, to where it was cut |
 | `memo.play {name}`, `memo.delete {name}` | as named; not while recording |
 | `play_pause`, `play_resume`, `play_stop` | as named |
+| `play_next`, `play_previous` | the track after or before, in its folder. Before the first is the first again; after the last, playing ends |
 | `volume {volume}` | 0-100, on the samples (the earphones' own volume works on top); kept in storage (`sound.media_volume`) 2 s after the last change |
-| `status` | `playing`, `paused`, `recording`, `elapsed_ms`, `record_ms`, `volume`, `dir` ("music", "memos" or ""), `folder` (in music, or ""), `name`, and `error`: why playing last stopped early ("NO EARPHONES", "CAN'T PLAY") |
+| `status` | `playing`, `paused`, `recording`, `elapsed_ms`, `length_ms` (0: not known), `record_ms`, `level` (the loudest recorded since last asked, 0-100), `volume`, `dir` ("music", "memos" or ""), `folder` (in music, or ""), `name`, and `error`: why playing last stopped early ("NO EARPHONES", "CAN'T PLAY") |
 
 Copy music in (`-O`: the board has no SFTP server; the `chown` lets the
 factory wipe empty the folders, which boot also does):
@@ -41,20 +42,25 @@ Buttons, read by the daemon from `/dev/input` (nothing grabs them):
 
 ## Music
 The list is the folders (`NAME/`) then the files in `/data/media/music`, read
-when the screen or a folder opens; the title is the folder open. The
-track playing is marked `>>` (`||` paused); the line under the list has its time
-and the volume, or why playing stopped (NO EARPHONES, CAN'T PLAY).
+when the screen or a folder opens; the title is the folder open, with how many
+there are. What plays is marked `►` (`||` paused), with its name, time and
+length below the list, or why playing stopped (NO EARPHONES, CAN'T PLAY).
 
-| Key | Does |
-|---|---|
-| W/S | move |
-| A or E | open the selected folder, or play the selected track, then the ones after it in its folder; on the track playing, pause or resume |
-| D | stop |
-| Q | up out of a folder, then home; the music goes on |
+NOW PLAYING shows the track, which one of its folder it is, the time, the length
+and the volume. An MP3's length is an estimate unless its header has it.
+
+| Key | In the list | NOW PLAYING |
+|---|---|---|
+| W/S | move | the track before or after, in its folder |
+| A | open the folder, or play the track, then the ones after it in its folder | pause, resume |
+| E | go to what is playing; with nothing playing, as A | pause, resume |
+| D | stop | stop |
+| Q | up out of a folder, then home; the music goes on | the list |
 
 ## Memos
 Recorded from the earphones' microphone (HFP, 8 kHz, tier 5), listed newest
-first with their date and length.
+first with their date and length. While one records, its time and the last
+seconds of sound show: a flat line means the microphone hears nothing.
 
 | Key | Does |
 |---|---|
@@ -82,6 +88,11 @@ Storage keeps them (`notes.*`, see tier 3), at most 100 of 2,000 bytes each.
 ## Tests
 ### Host: `make test TIER=6`
 - `test_wav_file.c`: a short recording write stops with a playable WAV prefix.
+- `ui.sh`: MUSIC and MEMOS in the real UI (a 30×17 tmux window), on the real
+  audio and storage daemons. `fake_earphones.c` stands in for the earphones:
+  ALSA's null device, taking as long as real ones would. Folders, an MP3's
+  length, pause, the tracks before and after, the end of a folder, the volume,
+  stop, no earphones; a memo recorded, played, deleted, and kept on Q.
 - Notes storage is tested with storage (`make test TIER=3`).
 
 ### On the board: `make device-test TIER=6 HOST=<ip>`
@@ -93,8 +104,9 @@ earphones), volume is set, and a note goes through storage and back.
 - Buttons: VOL+ and VOL− change `volume` in `bh-ipc audio status`; the
   earphones' play/pause, next and previous work while music plays.
 - Music: copy two MP3s in, connect earphones, open MUSIC, play the first; the
-  second follows; pause, resume, stop; with no earphones it says NO EARPHONES.
-- Memos: earphones on, E, speak, E; the memo is first, with its length; A plays
+  second follows; pause, resume, next, back, stop; the length is right; with no
+  earphones it says NO EARPHONES.
+- Memos: earphones on, E, speak (the wave moves with your voice), E; the memo is first, with its length; A plays
   it back; D, A deletes it.
 - Notes: write one with a second line, Q, it is first in the list with today's
   time; reopen it, it is all there; reboot, still there; delete it.

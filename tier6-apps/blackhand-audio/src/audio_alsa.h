@@ -43,7 +43,8 @@ int  audio_is_folder(const char *name);
    -1 if there are no earphones; a bad file shows in audio_play_track. */
 int  audio_play(const char *dir, const char *name);
 
-/* The next (1) or previous (-1) track, while music plays. */
+/* The next (1) or previous (-1) track, while music plays. Before the first is
+   the first again; after the last, playing ends. */
 void audio_play_skip(int step);
 
 /* What is playing: dir "music", "memos" or "" when idle, its folder in
@@ -69,6 +70,7 @@ int  audio_play_stop(void);
 int  audio_is_playing(void);
 int  audio_is_paused(void);
 int  audio_play_elapsed_ms(void);
+int  audio_play_length_ms(void);   /* 0 when not known; an MP3's can be an estimate */
 
 /* ── recording ── */
 
@@ -82,6 +84,7 @@ int  audio_record_error(void);
 
 int  audio_is_recording(void);
 int  audio_record_elapsed_ms(void);
+int  audio_record_level(void);     /* the loudest since last asked, 0-100 */
 
 
 /* The volume and earphone buttons, read on a thread of their own. */
