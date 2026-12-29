@@ -29,9 +29,9 @@ update: docker
 	@test -n "$(HOST)" || { echo "usage: make update TIER=N HOST=<device ip>"; exit 2; }
 	@set -e; old=$$($(BOOT_ID)); \
 	echo ">>> sending the kernel"; \
-	$(DOCKER_RUN) sh -ec 'mkdir /new; cd $(IMAGES); \
-		cp -r Image bcm2711-rpi-cm4.dtb overlays cmdline.txt /new; cp config.txt /new/config.new; \
-		cd /new; find * -type f -exec md5sum {} + > /SUMS; tar -cf - * -C / SUMS' | \
+	$(DOCKER_RUN) sh -ec 'mkdir /tmp/new; cd $(IMAGES); \
+		cp -r Image bcm2711-rpi-cm4.dtb overlays cmdline.txt /tmp/new; cp config.txt /tmp/new/config.new; \
+		cd /tmp/new; find * -type f -exec md5sum {} + > /tmp/SUMS; tar -cf - * -C /tmp SUMS' | \
 		ssh root@$(HOST) bh-update boot; \
 	echo ">>> sending the root filesystem"; \
 	sum=$$($(DOCKER_RUN) sh -c 'md5sum < $(IMAGES)/rootfs.ext2'); \
