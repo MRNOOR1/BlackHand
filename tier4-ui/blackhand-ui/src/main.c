@@ -135,9 +135,10 @@ int main(void) {
         int64_t loop_ms = bh_now_ms();
         wifi_tick();
         region_tick();
-        if (screen_settings_take_poweroff_request() || hardware_get_battery().empty) {
-            if (system("poweroff") == 0) break;   /* PID 1 stops the services first */
-            screen_settings_poweroff_failed();
+        const char *power = hardware_get_battery().empty ? "poweroff" : screen_settings_take_power_request();
+        if (power) {
+            if (system(power) == 0) break;   /* PID 1 stops the services first */
+            screen_settings_power_failed();
         }
         screen_id front = bh_screen_taking_over();
         if (front >= 0 && front != current_screen) {

@@ -38,6 +38,7 @@ typedef enum {
     SETT_MODE_WIPE_CONFIRM,
     SETT_MODE_WIPE_RESULT,
     SETT_MODE_POWEROFF_CONFIRM,
+    SETT_MODE_RESTART_CONFIRM,
     SETT_MODE_CONNECTIVITY,
     SETT_MODE_REGION,
 } settings_mode_t;
@@ -67,8 +68,8 @@ static char pin_new_buf[8] = {0};
 static char pin_old_buf[8] = {0};
 static char pin_error[64] = {0};
 
-static int s_poweroff_requested = 0;
-static int s_poweroff_error = 0;
+static const char *s_power_request;   /* the command to run */
+static int s_power_error = 0;
 
 static int build_main_items(main_item_t *out, int max) {
     screen_id sub_ids[MAX_SUBMENU_ITEMS];
@@ -83,6 +84,7 @@ static int build_main_items(main_item_t *out, int max) {
                  out[n++] = (main_item_t){ "CONNECTIVITY", SETT_MODE_CONNECTIVITY };
     if (n < max) out[n++] = (main_item_t){ "REGION",      SETT_MODE_REGION };
     if (n < max) out[n++] = (main_item_t){ "SYSTEM INFO", SETT_MODE_INFO };
+    if (n < max) out[n++] = (main_item_t){ "RESTART",     SETT_MODE_RESTART_CONFIRM };
     if (n < max) out[n++] = (main_item_t){ "POWER OFF",   SETT_MODE_POWEROFF_CONFIRM };
     return n;
 }
@@ -104,7 +106,7 @@ void screen_settings_on_lock(void) {
     mode = SETT_MODE_MAIN;
     s_selected = 0;
     s_sub_selected = 0;
-    s_poweroff_error = 0;
+    s_power_error = 0;
 }
 
 static int truncate_logs(void) {
@@ -420,7 +422,9 @@ void screen_settings_draw(struct ncplane *phone) {
             draw_pin_entry(phone);
             break;
         case SETT_MODE_POWEROFF_CONFIRM:
-            ghost_confirm_popup(phone, s_poweroff_error ? "SAVE FAILED; RETRY?" : "POWER OFF?", 1);
+        case SETT_MODE_RESTART_CONFIRM:
+            ghost_confirm_popup(phone, s_power_error ? "FAILED. TRY AGAIN?"
+                                : mode == SETT_MODE_RESTART_CONFIRM ? "RESTART?" : "POWER OFF?", 1);
             break;
         case SETT_MODE_WIPE_CONFIRM:
             draw_wipe_confirm(phone);
@@ -510,9 +514,9 @@ static int next_timeout_step(int cur) {
 }
 
 screen_id screen_settings_input(uint32_t key) {
-    if (mode == SETT_MODE_POWEROFF_CONFIRM) {
+    if (mode == SETT_MODE_POWEROFF_CONFIRM || mode == SETT_MODE_RESTART_CONFIRM) {
         if (key == KEY_ACTION_PRIMARY || key == NCKEY_ENTER || key == '\n')
-            s_poweroff_requested = 1;
+            s_power_request = mode == SETT_MODE_RESTART_CONFIRM ? "reboot" : "poweroff";
         if (key == KEY_SOFT_LEFT_ACTION) mode = SETT_MODE_MAIN;
         return SCREEN_SETTINGS;
     }
@@ -717,7 +721,7 @@ screen_id screen_settings_input(uint32_t key) {
             s_sub_selected = 0;
             mode = items[s_selected].mode;
             if (mode == SETT_MODE_REGION) screen_region_open();
-            s_poweroff_error = 0;
+            s_power_error = 0;
             return SCREEN_SETTINGS;
         case KEY_SOFT_LEFT_ACTION:       /* Q = back a level (to Home) */
             return SCREEN_HOME;
@@ -726,7 +730,7 @@ screen_id screen_settings_input(uint32_t key) {
     }
 }
 
-int screen_settings_take_poweroff_request(void) {
-    int requested = s_poweroff_requested; s_poweroff_requested = 0; return requested;
+const char *screen_settings_take_power_request(void) {
+    const char *command = s_power_request; s_power_request = NULL; return command;
 }
-void screen_settings_poweroff_failed(void) { s_poweroff_error = 1; }
+void screen_settings_power_failed(void) { s_power_error = 1; }

@@ -83,8 +83,8 @@ void screen_home_on_lock(void);
 void screen_settings_draw(struct ncplane *phone);
 screen_id screen_settings_input(uint32_t key);
 void screen_settings_on_lock(void);
-/* POWER OFF confirmed: main.c does it. */
-int screen_settings_take_poweroff_request(void);
-void screen_settings_poweroff_failed(void);
+/* POWER OFF or RESTART confirmed: the command for main.c to run, else NULL. */
+const char *screen_settings_take_power_request(void);
+void screen_settings_power_failed(void);
 
 #endif /* BLACKHAND_UI_H */

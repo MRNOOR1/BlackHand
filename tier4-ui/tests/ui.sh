@@ -16,13 +16,13 @@ see() { soon "$T capture-pane -p | grep -q \"$1\""; }
 # The UI drops a repeat of the same key within 45 ms, so keys are paced.
 key() { for k in "$@"; do $T send-keys "$k"; sleep 0.25; done; }
 # Right after a kill-server tmux can still be closing, and refuses.
-# Its poweroff is the script in $B/bin, which only leaves a note.
+# Its poweroff and reboot are scripts in $B/bin that only leave a note.
 ui() { soon '$T new-session -d -x 30 -y 17 "PATH=$B/bin:\$PATH $B/ui/blackhand-ui 2>> $B/ui.log"'; }
 storage() { "$B/storage" 2>> "$B/storage.log" & spid=$!; soon "[ -S $B/bh-storage.sock ]"; }
 
 export LANG=C.UTF-8 HOME="$B"
 rm -rf "$B/battery" "$B/bin" "$B/power"; mkdir "$B/battery" "$B/bin"
-for c in poweroff; do printf '#!/bin/sh\necho %s >> %s\n' $c "$B/power" > "$B/bin/$c"; chmod +x "$B/bin/$c"; done
+for c in poweroff reboot; do printf '#!/bin/sh\necho %s >> %s\n' $c "$B/power" > "$B/bin/$c"; chmod +x "$B/bin/$c"; done
 # The cell's mV, and the mA drawn from it: below zero while charging.
 gauge() { echo "$1" > "$B/battery/in1_input"; echo "$2" > "$B/battery/curr1_input"; }
 ui
@@ -162,6 +162,15 @@ check "  and storage is back to defaults"      'grep -q "\"night_mode\":false" $
 check "  and the region is not set, the clock in UTC" 'soon "[ ! -L $B/localtime ]" && clock UTC && ! connectivity AU'
 check "  and the networks joined here are gone" 'soon "! grep -q Free $B/wpa-known" && ! connectivity open'
 check "the UI writes nothing past storage"     '[ -z "$(ls $DATA | grep -v -E "^(content|settings)$")" ]'
+
+key e w s s s s s s                             # settings > restart
+check "RESTART asks first"                     'see "> RESTART" && key e && see "RESTART?" && [ ! -e $B/power ]'
+key a
+check "  then restarts"                        'soon "grep -qx reboot $B/power"'
+rm "$B/power"; soon "! $T has-session"; ui
+key e s s s s s s s e a
+check "POWER OFF too"                          'soon "grep -qx poweroff $B/power"'
+rm "$B/power"; soon "! $T has-session"; ui
 
 gauge 3150 750; sleep 0.15; gauge 3800 750; sleep 1
 check "a dip to empty: still on"               'see "> SETTINGS" && [ ! -e $B/power ]'

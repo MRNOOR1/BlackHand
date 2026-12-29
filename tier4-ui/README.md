@@ -23,7 +23,7 @@ Tier 8 (`tier8-phone-apps/ui/`).
 | `overlay/etc/blackhand/session-cmd` | tier 2 `bh-session` drop-in (`exec /usr/bin/blackhand-ui`) |
 | `blackhand-ui/src/` | the UI (CMake, `-Wall -Wextra`), 30×17 grid |
 | `main.c`, `ui.c`, `ui.h` | event loop, key filter (`bh_should_dispatch_key`), and `bh_screen_t` screen registration table |
-| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, Wi-Fi under it, Region (country and time zone), System Info (the build, the IP address, the space left on `/data`, the battery), Power Off) |
+| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, Wi-Fi under it, Region (country and time zone), System Info (the build, the IP address, the space left on `/data`, the battery), Restart, Power Off) |
 | `services/` | independent `appearance`/`security`/`sound` settings, PIN + persisted `fail_count` lockout, theme, multitap text entry, Wi-Fi (`wifi_service.c`, wpa_supplicant's control socket), and the region (`region_service.c`) |
 | `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | border, status strip, header/footer rules, UTF-8 `wcwidth()` clipping/sanitization (`bh_utf8_fit`, `bh_sanitize`), list rows, and popups |
 | `ui-ipcs/storage_ipc.c` | the UI's calls to storage over `ipc_call()` |
@@ -98,6 +98,7 @@ the PIN.
 - `ui.sh`: the real UI, built from the sources `CMakeLists.txt` lists, in a
   30×17 tmux window on the real storage daemon:
   - no battery gauge: `?%`; a low cell: `BATTERY LOW 8%`, gone on the cable
+  - RESTART and POWER OFF ask first
   - an empty cell powers the phone off, but not one dip, nor on the cable
   - one level just before and just after the cable comes out, and a `+` while it's in
   - storage down: the phone stays locked
