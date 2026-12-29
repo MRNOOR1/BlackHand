@@ -21,4 +21,8 @@ int multitap_toggle_case(multitap_state *state);
 int multitap_apply_key(multitap_state *state, uint32_t key, int field, char *buf, size_t buflen);
 void multitap_backspace(multitap_state *state, int field, char *buf);
 
+/* In a list sorted by name: 5 goes from entry `from` to the first J, again to
+ * the first K, then L. Returns `from` if the key has no letter in the list. */
+int multitap_jump(uint32_t key, const char *(*name)(int), int count, int from);
+
 #endif

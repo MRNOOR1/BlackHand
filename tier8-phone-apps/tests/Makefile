@@ -28,7 +28,7 @@ build/bh-ipc: $(IPC)/bh_ipc.c $(LIB) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -I$(IPC) $(RUN) $^ -o $@
 build/ui/blackhand-ui: $(UI_SRCS) $(LIB)
 	mkdir -p build/ui
-	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -I../ui $(RUN) \
+	$(CC) $(CFLAGS) -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE -I$(UI) -I$(IPC) -I../ui $(RUN) -DLOCALTIME='"$(B)/localtime"' \
 		$^ $(shell pkg-config --libs notcurses libcrypto) -o $@
 
 clean:

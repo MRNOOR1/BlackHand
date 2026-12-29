@@ -326,6 +326,7 @@ static void handle_memo_record(int fd, cJSON *req) {
     char name[32], path[sizeof(MEMOS_DIR) + 40];
     time_t t = time(NULL);
     struct tm tm;
+    tzset();   /* the time zone may have been changed since */
     do {   /* a memo already has this second (two quick ones): the next free one */
         localtime_r(&t, &tm);
         strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S.wav", &tm);

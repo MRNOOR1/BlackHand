@@ -35,6 +35,9 @@ void pin_format_failure(char *buf, size_t size) {
     if (buf && size > 0) snprintf(buf, size, "WRONG PIN");
 }
 int storage_ipc_wipe(void) { return 0; }
+int storage_ipc_settings_set_str(const char *group, const char *key, const char *value) {
+    (void)group; (void)key; (void)value; return 0;
+}
 
 #include "../blackhand-ui/src/screens/screen_settings.c"
 
@@ -142,6 +145,21 @@ static void test_utf8_sanitize_fit(void)
     assert(strcmp(out, "a\xF0\x9F\x98\x80") == 0);
 
     puts("  ok   bh_sanitize & bh_utf8_fit: Cc/Cf strip, wcwidth, UTF-8 boundaries");
+}
+
+static const char *const NAMES[] = { "NEW", "Ann", "Jack", "Jill", "kate", "Zoe" };
+static const char *name_at(int i) { return NAMES[i]; }
+
+static void test_jump(void)
+{
+    assert(multitap_jump('5', name_at, 6, 0) == 2);   /* to the first J */
+    assert(multitap_jump('5', name_at, 6, 2) == 4);   /* again: to K, past the other J */
+    assert(multitap_jump('5', name_at, 6, 4) == 2);   /* no L: to J again */
+    assert(multitap_jump('5', name_at, 6, 5) == 2);   /* from below */
+    assert(multitap_jump('8', name_at, 6, 3) == 3);   /* nobody there */
+    assert(multitap_jump('a', name_at, 6, 3) == 3 && multitap_jump('1', name_at, 6, 3) == 3);
+    assert(multitap_jump('5', name_at, 1, 0) == 0);
+    puts("  ok   multitap_jump: letter by letter, around the end, stays when there's none");
 }
 
 static void test_battery_percent(void)
@@ -305,6 +323,7 @@ int main(void)
     test_multitap();
     test_key_filter();
     test_utf8_sanitize_fit();
+    test_jump();
     test_battery_percent();
     test_screen_registry();
     test_screen_takes_over();

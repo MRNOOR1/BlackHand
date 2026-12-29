@@ -19,6 +19,7 @@
 #include "ipc.h"
 #include "frame_renderer.h"
 #include "services/pin_service.h"
+#include "services/region_service.h"
 #include "services/settings_service.h"
 #include "services/theme_service.h"
 #include "services/wifi_service.h"
@@ -132,6 +133,7 @@ int main(void) {
     while (!shutdown_requested) {
         int64_t loop_ms = bh_now_ms();
         wifi_tick();
+        region_tick();
         screen_id front = bh_screen_taking_over();
         if (front >= 0 && front != current_screen) {
             bh_notify_leave(current_screen);

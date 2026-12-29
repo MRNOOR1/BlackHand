@@ -5,7 +5,7 @@
 B="$1"
 DATA="$B/data"
 T="tmux -L bh-ui-test"
-rm -rf "$DATA" "$B/bh-storage.sock"
+rm -rf "$DATA" "$B/bh-storage.sock" "$B/localtime"
 $T kill-server 2>/dev/null
 
 fail=0
@@ -133,15 +133,31 @@ key a
 check "  forgotten"                            'soon "! connectivity 436166c3a92032" && soon "! grep -q Caf $B/wpa-known" && see "Café 2 *||||"'
 key s a
 check "an open network joins without a password" 'see "Free *CONNECTED" && known Free'
-key q q s e
+
+zone() { soon "[ \"\$(readlink $B/localtime)\" = /usr/share/zoneinfo/$1 ]" && connectivity "\"timezone\":\"$1\""; }
+clock() { soon "$T capture-pane -p | sed -n 2p | grep -q \"\$(TZ=$1 date +%H:%M)\""; }
+key q q s e                                     # settings > region
+check "region: nothing set, the clock in UTC"  'see "COUNTRY *NOT SET" && see "TIME *NOT SET" && clock UTC'
+key a 8 8
+check "  8 goes to T, then to U"               'see "> UAE"'
+key a
+check "a country with one time zone: set too"  'see "COUNTRY *UAE" && see "TIME *Dubai" && zone Asia/Dubai && clock Asia/Dubai'
+key a 2 s a
+check "one with several asks which"            'see "TIME ZONE" && see "> Lord Howe" && connectivity "\"country_iso\":\"AU\""'
+key s s s a
+check "  the clock follows"                    'see "TIME *Melbourne" && zone Australia/Melbourne && clock Australia/Melbourne'
+$T kill-server; rm "$B/localtime"; ui
+check "  and set again at the next start"      'zone Australia/Melbourne && clock Australia/Melbourne'
+key e s s s s s e
 check "system info: the address and the free space" 'see "VERSION *T" && see "ADDRESS *10.0.0" && see "FREE *[0-9.]* GB"'
-key q w w w w q
+key q w w w w w q
 
 key e s e s a 0 0 0 0                           # security > white wipe > PIN
 check "wipe confirm clear & lists Notes/media" 'see "Notes, media, calls, SMS" && see "Settings and PIN" && see "\[A\] YES" && see "\[Q\] NO" && ! ($T capture-pane -p | grep -qE "WHITE WIPE|HAND WHITE|UPDATE PIN|OPEN")'
 key a                                           # confirm wipe with A
 check "factory wipe goes home"                 'see "> SETTINGS"'
 check "  and storage is back to defaults"      'grep -q "\"night_mode\":false" $DATA/settings/appearance.json && grep -q "\"timeout_sec\":60" $DATA/settings/appearance.json && [ -z "$(ls $DATA/content/contacts)" ]'
+check "  and the region is not set, the clock in UTC" 'soon "[ ! -L $B/localtime ]" && clock UTC && ! connectivity AU'
 check "  and the networks joined here are gone" 'soon "! grep -q Free $B/wpa-known" && ! connectivity open'
 check "the UI writes nothing past storage"     '[ -z "$(ls $DATA | grep -v -E "^(content|settings)$")" ]'
 

@@ -109,3 +109,14 @@ void multitap_backspace(multitap_state *state, int field, char *buf) {
         multitap_reset(state);
     }
 }
+
+int multitap_jump(uint32_t key, const char *(*name)(int), int count, int from) {
+    const char *seq = key >= '2' && key <= '9' ? seq_for_key(key) : NULL;
+    if (!seq || count < 1) return from;
+    int now = tolower((unsigned char)name(from)[0]);
+    for (int i = 1; i < count; i++) {
+        int at = (from + i) % count, c = tolower((unsigned char)name(at)[0]);
+        if (c && c != now && strchr(seq, c)) return at;
+    }
+    return from;
+}

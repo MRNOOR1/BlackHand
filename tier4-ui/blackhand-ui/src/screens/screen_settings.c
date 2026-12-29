@@ -16,9 +16,11 @@
 #include "services/settings_service.h"
 #include "services/theme_service.h"
 #include "services/pin_service.h"
+#include "services/region_service.h"
 #include "services/wifi_service.h"
 #include "ipc.h"
 #include "ui-ipcs/storage_ipc.h"
+#include "screens/screen_region.h"
 
 #define MAX_SUBMENU_ITEMS 8
 #ifndef DATA_DIR
@@ -36,6 +38,7 @@ typedef enum {
     SETT_MODE_WIPE_RESULT,
     SETT_MODE_POWEROFF_CONFIRM,
     SETT_MODE_CONNECTIVITY,
+    SETT_MODE_REGION,
 } settings_mode_t;
 
 typedef struct {
@@ -77,6 +80,7 @@ static int build_main_items(main_item_t *out, int max) {
     if (n < max) out[n++] = (main_item_t){ "SOUND",       SETT_MODE_SOUND };
     if (has_conn && n < max)
                  out[n++] = (main_item_t){ "CONNECTIVITY", SETT_MODE_CONNECTIVITY };
+    if (n < max) out[n++] = (main_item_t){ "REGION",      SETT_MODE_REGION };
     if (n < max) out[n++] = (main_item_t){ "SYSTEM INFO", SETT_MODE_INFO };
     if (n < max) out[n++] = (main_item_t){ "POWER OFF",   SETT_MODE_POWEROFF_CONFIRM };
     return n;
@@ -145,6 +149,7 @@ static int wipe_phone_data(void) {
         if (pin_service_reset() != 0) all_ok = 0;
     }
     theme_service_sync_from_settings();
+    region_reload();
     return all_ok;
 }
 
@@ -405,6 +410,7 @@ void screen_settings_draw(struct ncplane *phone) {
         case SETT_MODE_SOUND:        draw_sound(phone); break;
         case SETT_MODE_INFO:         draw_info(phone); break;
         case SETT_MODE_CONNECTIVITY: draw_connectivity(phone); break;
+        case SETT_MODE_REGION:       screen_region_draw(phone); break;
         case SETT_MODE_PIN_ENTRY:
             draw_security(phone);
             draw_pin_entry(phone);
@@ -676,6 +682,11 @@ screen_id screen_settings_input(uint32_t key) {
         }
     }
 
+    if (mode == SETT_MODE_REGION) {
+        if (!screen_region_input(key)) mode = SETT_MODE_MAIN;
+        return SCREEN_SETTINGS;
+    }
+
     if (mode == SETT_MODE_INFO) {
         if (key == KEY_SOFT_LEFT_ACTION) {
             mode = SETT_MODE_MAIN;
@@ -701,6 +712,7 @@ screen_id screen_settings_input(uint32_t key) {
         case KEY_ACTION_PRIMARY:         /* A = select */
             s_sub_selected = 0;
             mode = items[s_selected].mode;
+            if (mode == SETT_MODE_REGION) screen_region_open();
             s_poweroff_error = 0;
             return SCREEN_SETTINGS;
         case KEY_SOFT_LEFT_ACTION:       /* Q = back a level (to Home) */
