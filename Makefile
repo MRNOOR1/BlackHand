@@ -29,10 +29,13 @@ update: docker
 	@test -n "$(HOST)" || { echo "usage: make update TIER=N HOST=<device ip>"; exit 2; }
 	@set -e; old=$$($(BOOT_ID)); \
 	echo ">>> sending the kernel"; \
-	$(DOCKER_RUN) tar -C $(IMAGES) --transform 's/^config.txt$$/config.new/' -cf - \
-		Image bcm2711-rpi-cm4.dtb overlays cmdline.txt config.txt | ssh root@$(HOST) bh-update boot; \
+	$(DOCKER_RUN) sh -ec 'mkdir /new; cd $(IMAGES); \
+		cp -r Image bcm2711-rpi-cm4.dtb overlays cmdline.txt /new; cp config.txt /new/config.new; \
+		cd /new; find * -type f -exec md5sum {} + > /SUMS; tar -cf - * -C / SUMS' | \
+		ssh root@$(HOST) bh-update boot; \
 	echo ">>> sending the root filesystem"; \
-	$(DOCKER_RUN) gzip -1c $(IMAGES)/rootfs.ext2 | ssh root@$(HOST) bh-update root; \
+	sum=$$($(DOCKER_RUN) sh -c 'md5sum < $(IMAGES)/rootfs.ext2'); \
+	$(DOCKER_RUN) gzip -1c $(IMAGES)/rootfs.ext2 | ssh root@$(HOST) bh-update root $${sum%% *}; \
 	echo ">>> waiting for the phone (up to 5 minutes)"; \
 	for i in $$(seq 60); do \
 		sleep 5; new=$$($(BOOT_ID) 2>/dev/null) || continue; \

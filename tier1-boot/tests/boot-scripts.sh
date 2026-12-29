@@ -172,12 +172,15 @@ chmod +x "$U/bin/"*
 sed -e "s|^PATH=.*|PATH=$U/bin:\$PATH|" -e "s|/boot|$U/boot|g" -e "s|/mnt|$U/mnt|g" \
     -e "s|-b \"\$root\"|-e \"\$root\"|" -e "s|root=/dev/mmcblk0p\([24]\) ;;|root=$U/dev/p\1 ;;|" \
     -e "s|/proc/cmdline|$U/cmdline|" -e "s|/root/.ssh|$U/root/.ssh|" -e "s|kill -HUP 1|echo tryboot > $U/restarted|" \
-    -e "s|/etc/blackhand|$U/etc/blackhand|g" -e 's|sleep 2|sleep 0|' \
+    -e "s|/etc/blackhand|$U/etc/blackhand|g" -e 's|sleep 2|sleep 0|' -e "s|/proc/sys/vm/drop_caches|$U/drop_caches|" \
     ../overlay/usr/bin/bh-update > "$U/bh-update"
 upd() { sh "$U/bh-update" "$@" > "$U/out" 2>&1; }
 runs() { echo "console=x root=/dev/mmcblk0p$1 rw" > "$U/cmdline"; }
-new_boot() { tar -C "$U/new" -cf - . | upd boot; }
-new_root() { echo "$1" | gzip | upd root && for _ in 1 2 3 4 5; do [ -e "$U/restarted" ] && break; sleep 0.2; done; }
+sums() { (cd "$U/new" && find * -type f -exec md5sum {} + > "$U/SUMS"); }
+send_boot() { tar -cf - -C "$U/new" . -C "$U" SUMS | upd boot; }
+new_boot() { sums; send_boot; }
+md5() { echo "$1" | md5sum | cut -d" " -f1; }
+new_root() { echo "$1" | gzip | upd root "$(md5 "$1")" && for _ in 1 2 3 4 5; do [ -e "$U/restarted" ] && break; sleep 0.2; done; }
 : > "$U/dev/p2"; : > "$U/dev/p4"
 runs 2
 check "update: nothing is on trial at first" '! upd trial && ! upd keep && grep -q "nothing is on trial" "$U/out"'
@@ -185,7 +188,12 @@ check "  the root filesystem alone is refused" '! new_root v2 && [ ! -s "$U/dev/
 check "  boot files cut short are refused, the running ones untouched" \
     '! head -c 100 "$U/new/Image" | upd boot && grep -q "boot Image" "$U/boot/Image" && [ ! -e "$U/boot/tryboot.txt" ]'
 check "  a root filesystem cut short never starts" \
-    'new_boot && ! { echo v2 | gzip | head -c 15 | upd root; } && [ ! -e "$U/restarted" ] && [ ! -e "$U/boot/tryboot.txt" ]'
+    'new_boot && ! { echo v2 | gzip | head -c 12 | upd root "$(md5 v2)"; } && [ ! -e "$U/restarted" ] && [ ! -e "$U/boot/tryboot.txt" ]'
+check "  nor does one the card kept differently" \
+    'new_boot && ! { echo v1 | gzip | upd root "$(md5 v2)"; } && grep -q "did not keep" "$U/out" && [ ! -e "$U/restarted" ] && [ ! -e "$U/boot/tryboot.txt" ]'
+sums; echo "worse Image" > "$U/new/Image"
+check "  boot files the card kept differently are refused" '! send_boot && grep -q "did not keep" "$U/out"'
+echo "new Image" > "$U/new/Image"
 check "  from slot a: into b, its cmdline names partition 4, started once" \
     'new_boot && new_root v2 && [ -e "$U/restarted" ] && grep -q "new Image" "$U/boot/b/Image" && grep -q "dev/p4" "$U/boot/b/cmdline.txt" && [ "$(cat "$U/dev/p4")" = v2 ] && [ "$(cat "$U/boot/tryboot.txt")" = "$(printf "os_prefix=b/\nnew=1")" ]'
 check "  config.txt still starts the old version" '[ "$(cat "$U/boot/config.txt")" = "kernel=Image" ]'

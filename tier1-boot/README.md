@@ -91,18 +91,19 @@ erases; `last-boot.log` says why. Flash with `dd`: Raspberry Pi Imager hasn't
 been checked to leave the rest of the card alone.
 
 ## Updates over Wi-Fi
-`make image TIER=N`, then `make update TIER=N HOST=<ip>`: no card to pull, and
-`/data` isn't touched. The card has two slots, each a kernel with its root
-filesystem:
+The normal way to put a new version on the phone: `make image TIER=N`, then
+`make update TIER=N HOST=<ip>`. No card to pull, and `/data` isn't touched. The
+card has two slots, each a kernel with its root filesystem:
 
 | Slot | Kernel, overlays, `cmdline.txt` | Root |
 |---|---|---|
 | a (where `dd` puts an image) | `/boot` | partition 2 |
 | b | `/boot/b` | partition 4, 512 MiB to 1 GiB; `rcS` makes it |
 
-`bh-update` writes the slot that isn't running, copies in what the phone made
-itself outside `/data` (`/root/.ssh`, the SSH host key, the clock, the paired
-earphones), and starts it **once** (the Pi firmware's `tryboot`): `config.txt`
+`bh-update` writes the slot that isn't running, reads it back from the card to
+compare it with what was sent, copies in what the phone made itself outside
+`/data` (`/root/.ssh`, the SSH host key, the clock, the paired earphones), and
+starts it **once** (the Pi firmware's `tryboot`): `config.txt`
 still names the old slot. `make update` keeps the new version when it answers
 over SSH. If it doesn't, any restart is back on the old one, and the phone
 restarts by itself: at once on a kernel panic, or after 5 minutes when nobody
@@ -160,7 +161,7 @@ Each boot moves the previous logs to `*.prev.log`. Every file is capped at 2 MB.
   `post-build.sh` strips matching outer quotes in `wifi.env` while preserving
   interior quotes. `bh-update`, with files for partitions: from slot a to b and
   back, on trial until kept, no second update on top of a trial, and one that
-  arrives cut short changes nothing that runs.
+  arrives cut short, or that the card kept differently, changes nothing that runs.
 
 ### Device: `make device-test TIER=1 HOST=<ip>`
 | Check | Pass |

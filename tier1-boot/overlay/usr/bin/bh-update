@@ -7,10 +7,10 @@
 # trial: config.txt still names the old one, so any other restart (a crash, the
 # watchdog, the power button) goes back to it. rcS restarts after 5 minutes
 # unless it was kept.
-#   bh-update boot < tar   the kernel's files, and config.txt as config.new
-#   bh-update root < gz    the root filesystem, then restarts into it
-#   bh-update keep         keeps the version on trial
-#   bh-update trial        succeeds when the running version is on trial
+#   bh-update boot < tar      the kernel's files, config.txt as config.new, SUMS
+#   bh-update root MD5 < gz   the root filesystem, then restarts into it
+#   bh-update keep            keeps the version on trial
+#   bh-update trial           succeeds when the running version is on trial
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 die() { echo "bh-update: $*" >&2; exit 1; }
 
@@ -28,6 +28,9 @@ start() {
     trap finish EXIT
     mount -o remount,rw /boot || die "/boot is read-only"
 }
+# Makes the checks read the card, not memory: a card can lose writes and say
+# nothing (a flash on 2026-12-28 kept only the boot partition).
+from_card() { sync; echo 3 > /proc/sys/vm/drop_caches; }
 not_on_trial() { ! on_trial || die "this version is on trial: keep it or restart first"; }
 
 case "$1" in
@@ -36,16 +39,17 @@ boot)
     start
     rm -rf "$dir/Image" "$dir/overlays" "$dir/config.new" /boot/tryboot.txt
     mkdir -p "$dir" && tar -xo -C "$dir" || die "the boot files did not arrive whole"
-    for f in Image bcm2711-rpi-cm4.dtb overlays/README cmdline.txt config.new; do
-        [ -s "$dir/$f" ] || die "$f did not arrive"
-    done
+    from_card
+    (cd "$dir" && md5sum -c SUMS > /dev/null) || die "the card did not keep the boot files as sent"
     [ $new = a ] || sed -i "s|root=/dev/mmcblk0p2|root=$root|" "$dir/cmdline.txt" ;;
 root)
     not_on_trial
     [ -b "$root" ] || die "no $root (last-boot.log says why)"
     [ -s "$dir/config.new" ] || die "bh-update boot comes first"
     start
-    gunzip > "$root" || die "the root filesystem did not arrive whole"
+    size=$(gunzip | tee "$root" | wc -c)
+    from_card
+    [ "$(head -c "$size" "$root" | md5sum)" = "$2  -" ] || die "the card did not keep the root filesystem as sent"
     fsck.ext4 -fp "$root" > /dev/null && mount -t ext4 "$root" /mnt || die "the new root filesystem is damaged"
     # What the phone made itself outside /data: who may log in, its SSH key,
     # the last clock, the paired earphones.
