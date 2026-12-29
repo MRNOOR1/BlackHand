@@ -203,8 +203,10 @@ service manager back in ~40 s, the reboot kept the host key.
 ## Known issues
 - A hung service (as opposed to one that exits) is not restarted; the watchdog
   covers only the kernel and PID 1.
-- Updates and the watchdog haven't run on the board yet. If its bootloader is
-  too old for `tryboot`, an update just restarts into the old version.
+- Updates ran on the board twice on 2026-12-29, from an older system whose init
+  had no trial start, so that step was done by hand: 5929f81 had no Wi-Fi and the
+  board went back by itself, 88f7b63 was kept. An update started by the new init,
+  and the watchdog, haven't run on it yet.
 - If the service manager dies, init kills its services before restarting them, so
   Wi-Fi reconnects and SSH is back after about 30 s (measured on the device).
 - `/boot` (FAT, no journal) is mounted `nosuid,nodev,noexec,umask=077` during
