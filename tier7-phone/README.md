@@ -1,15 +1,15 @@
 # Tier 7 — Phone
 
-**Purpose:** calls and SMS over the SIM7600G-H modem. Call audio is the carrier's
+**Purpose:** calls, SMS and GPS over the SIM7600G-H modem. Call audio is the carrier's
 own: the modem drives the NAU8810 codec (earpiece, loudspeaker, microphone).
 
 **Builds on:** Tier 3 (storage keeps call and SMS history).
-**Needed by:** Tier 8 (the screens).
+**Needed by:** Tier 8 (the screens) and Tier 9 (the GPS screen).
 
 ## What's here
 | Item | Role |
 |---|---|
-| `blackhand-modem/` | daemon on `/run/bh-modem.sock`: the modem's serial line, SIM, network, calls, SMS |
+| `blackhand-modem/` | daemon on `/run/bh-modem.sock`: the modem's serial line, SIM, network, calls, SMS, GPS |
 | `services.conf` | starts the modem daemon |
 
 ## Hardware: the swapped serial lines
@@ -50,7 +50,7 @@ looked for again; one that restarts by itself (`RDY`) is set up again.
 
 | Method | Does |
 |---|---|
-| `status` | `present`, `port`, `error`, `sim` (ready, pin, puk, locked, absent), `registered`, `roaming`, `operator`, `signal` (0-4), `call` {`state` (idle, dialing, alerting, incoming, active, held, waiting), `number`, `incoming`, `seconds`, `muted`, `speaker`}, `sms_queued`, `sms_error`, `sms_unsaved`, `storage_error` |
+| `status` | `present`, `port`, `error`, `sim` (ready, pin, puk, locked, absent), `registered`, `roaming`, `operator`, `signal` (0-4), `call` {`state` (idle, dialing, alerting, incoming, active, held, waiting), `number`, `incoming`, `seconds`, `muted`, `speaker`}, `gps` {`on`, `seconds` (since it was turned on), and once it has had a position `age` (seconds), `lat`, `lon` (degrees), `altitude` (m), `speed` (km/h)}, `sms_queued`, `sms_error`, `sms_unsaved`, `storage_error` |
 | `sim.unlock {pin}` | enters the PIN, then sets the modem up again |
 | `call.dial {number}` | digits, `*`, `#`, an optional leading `+` |
 | `call.answer`, `call.hangup` | hang up also rejects a ringing call |
@@ -58,6 +58,7 @@ looked for again; one that restarts by itself (`RDY`) is set up again.
 | `call.mute {on}`, `call.speaker {on}` | speaker: the loudspeaker (`AT+CSDVC=3`) instead of the earpiece (`=1`); both reset when the call ends |
 | `call.volume {level}` | 0-5 (`AT+CLVL`), for calls until the daemon restarts; ringing sets its own |
 | `sms.send {number, body}` | queued (up to 8); sent when no call is on; `sms_error` says if it failed after three tries |
+| `gps {on}` | the modem's satellite receiver (`AT+CGPS`) on or off |
 | `at {cmd}` | one raw AT command and its lines; root only. For bring-up by hand |
 
 While a modem command runs, `status` is still answered and one other request
@@ -83,6 +84,12 @@ GSM 7-bit (with the extension table), 8-bit and UCS-2 (emoji too).
 characters in one SMS, 153/67 a part after that, at most 10 parts; a character
 is never split between parts. Kept in history once every part is sent.
 
+**GPS** works without a SIM. While it is on the position is read every 2 s
+(`AT+CGPSINFO`), but not during a call. It is off whenever the daemon starts, on
+again after the modem restarts by itself, and the position is only ever in
+memory: never stored, logged or sent. The antenna goes on CN4, which always has
+3.3 V for an active one.
+
 ## Tests
 ### Host: `make test TIER=7`
 - `test_pdu.c`: a published PDU and ones made by a separate (Python) encoder
@@ -90,12 +97,13 @@ is never split between parts. Kept in history once every part is sent.
   every boundary and come back whole; every cut-short PDU and 200,000 random
   ones are refused without reading past the end (under AddressSanitizer).
 - `test_parse.c`: `+CLCC`, `+CSQ`, `+CREG`/`+CEREG`, `+CPIN`, `+COPS`, `+CMGL`,
-  final result codes, and each call outcome.
+  final result codes, each call outcome, and `+CGPSINFO` (hemispheres, no
+  position yet, damaged or impossible ones).
 - `test_modem_storage.c`: storage failures are told apart from success.
 - `test_softserial.c`: edges as the kernel reports them, each off by up to
   15 µs, read back into every byte value; a broken stop bit loses that
   character only; a character still arriving isn't given out early.
-- The daemon itself, with a fake modem, is driven by Tier 8's UI test.
+- The daemon itself, with a fake modem, is driven by Tier 8's and Tier 9's UI tests.
 
 ### On the board: `make device-test TIER=7 HOST=<ip>`
 UART2 is off, the daemon answers, the modem answers `AT` on the software serial

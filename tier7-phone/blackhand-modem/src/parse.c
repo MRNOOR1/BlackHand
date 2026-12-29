@@ -88,6 +88,23 @@ int parse_cmgl_index(const char *line) {
 
 int is_cmti(const char *line) { return starts(line, "+CMTI:"); }
 
+int parse_gps(const char *line, gps_fix *fix) {
+    double lat, lon, alt, knots;
+    char ns, ew;
+    if (sscanf(line, "+CGPSINFO: %lf,%c,%lf,%c,%*[^,],%*[^,],%lf,%lf", &lat, &ns, &lon, &ew, &alt, &knots) != 6) return -1;
+    /* Written so that a NaN fails too. */
+    if (!(lat >= 0 && lat <= 9000 && lon >= 0 && lon <= 18000 && knots >= 0 && knots < 2000 && alt > -1000 && alt < 100000) ||
+        !strchr("NS", ns) || !strchr("EW", ew)) return -1;
+    int lat_deg = (int)(lat / 100), lon_deg = (int)(lon / 100);
+    double lat_min = lat - lat_deg * 100, lon_min = lon - lon_deg * 100;
+    if (lat_min >= 60 || lon_min >= 60) return -1;
+    fix->lat = (lat_deg + lat_min / 60) * (ns == 'S' ? -1 : 1);
+    fix->lon = (lon_deg + lon_min / 60) * (ew == 'W' ? -1 : 1);
+    fix->altitude = alt;
+    fix->speed = knots * 1.852;
+    return 0;
+}
+
 const char *call_outcome(int incoming, int was_active, int hung_up_by_us, const char *last_result) {
     if (was_active) return "answered";
     if (incoming) return hung_up_by_us ? "rejected" : "missed";

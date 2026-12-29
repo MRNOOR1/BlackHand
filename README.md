@@ -18,8 +18,9 @@ built and tested before the next one is started.
 | 6 | `tier6-apps/` | notes, music, voice memos; the audio daemon |
 | 7 | `tier7-phone/` | the modem daemon: calls and SMS over the SIM7600 |
 | 8 | `tier8-phone-apps/` | PHONE, MESSAGES and CONTACTS screens |
+| 9 | `tier9-gps/` | the GPS screen: where the phone is |
 
-Parked: extras (GPS, themes, LoRa, speech-to-text). They are on branch
+Parked: extras (themes, LoRa, speech-to-text). They are on branch
 `park/full-features` and tag `pre-rebirth`, and each will come back as its own tier.
 
 Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
@@ -27,8 +28,8 @@ Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
 ## Use
 ```
 make image TIER=1                  # -> output/tier1-sdcard.img (tiers 0..1)
-make test TIER=8                   # host tests for tiers 0..8
-make update TIER=8 HOST=<ip>       # puts the last image on the phone, over Wi-Fi
+make test TIER=9                   # host tests for tiers 0..9
+make update TIER=9 HOST=<ip>       # puts the last image on the phone, over Wi-Fi
 make device-test TIER=1 HOST=<ip>  # on-device checks over SSH
 ```
 Needs Docker. Put Wi-Fi credentials in `tier1-boot/wifi.env` first (see

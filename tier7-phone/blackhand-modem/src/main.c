@@ -1,12 +1,13 @@
 #define _GNU_SOURCE   /* struct ucred */
 /*
- * blackhand-modem: calls and SMS over the SIM7600, on /run/bh-modem.sock.
+ * blackhand-modem: calls, SMS and GPS over the SIM7600, on /run/bh-modem.sock.
  *
  *   status                        modem, SIM, network, the call, the SMS queue
  *   sim.unlock {pin}
  *   call.dial {number} | call.answer | call.hangup
  *   call.dtmf {digits} | call.mute {on} | call.speaker {on} | call.volume {level 0-5}
  *   sms.send {number, body}       queued; status says when it failed
+ *   gps {on}                      status has the position
  *   at {cmd}                      a raw AT command, for root only (bring-up by hand)
  *
  * One thread: the loop watches the socket and the modem's port. While a
@@ -77,6 +78,8 @@ static void dispatch(int fd, cJSON *req, int busy) {
         reply(fd, id, param_int(req, "level", &v) ? "missing level" : modem_volume(v));
     else if (!strcmp(method, "sms.send"))
         reply(fd, id, modem_sms_send(param_str(req, "number"), param_str(req, "body")));
+    else if (!strcmp(method, "gps"))
+        reply(fd, id, param_int(req, "on", &v) ? "missing on" : modem_gps(v != 0));
     else if (!strcmp(method, "at")) {
         const char *why = "root only";
         cJSON *lines = peer_is_root(fd) ? modem_raw(param_str(req, "cmd"), &why) : NULL;

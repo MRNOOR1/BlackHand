@@ -7,7 +7,9 @@ text to <dir>/sms makes it arrive as an SMS from that number, and to
 <dir>/sms_bad makes one arrive that can't be read. Each SMS sent is appended
 to <dir>/sent as its PDU, each ring and volume to <dir>/rings, each look at the SMS memory to <dir>/looks, each
 deleted index to <dir>/deleted. While <dir>/slow exists every answer takes
-0.6 s; while <dir>/sms_fail exists every SMS is refused."""
+0.6 s; while <dir>/sms_fail exists every SMS is refused. <dir>/gps holds the
+position AT+CGPSINFO gives, <dir>/gps_on exists while GPS runs, and touching
+<dir>/restart restarts the modem."""
 import os, select, sys, time
 
 d = sys.argv[1]
@@ -59,6 +61,13 @@ def note(name, text):
         f.write(text + "\n")
 
 
+def gps(on=None):
+    path = os.path.join(d, "gps_on")
+    if on is not None:
+        open(path, "w").close() if on else os.unlink(path)
+    return os.path.exists(path)
+
+
 def answer(cmd):
     global call
     if os.path.exists(os.path.join(d, "slow")):
@@ -75,6 +84,15 @@ def answer(cmd):
         return ['+COPS: 0,0,"TestNet",7', "OK"]
     if cmd == "AT+CLCC":
         return (['+CLCC: 1,%d,%d,0,0,"%s",145' % tuple(call)] if call else []) + ["OK"]
+    if cmd in ("AT+CGPS=1", "AT+CGPS=0"):   # refused when it already is
+        on = cmd[-1] == "1"
+        return ["OK" if gps() != on and gps(on) == on else "ERROR"]
+    if cmd == "AT+CGPS?":
+        return ["+CGPS: %d,1" % gps(), "OK"]
+    if cmd == "AT+CGPSINFO":
+        path = os.path.join(d, "gps")
+        at = open(path).read().strip() if gps() and os.path.exists(path) else ",,,,,,,,"
+        return ["+CGPSINFO: " + at, "OK"]
     if cmd.startswith("ATD"):
         if call:
             return ["ERROR"]
@@ -130,6 +148,10 @@ while True:
     if trigger("hangup") and call:
         call = None
         send("NO CARRIER")
+    if trigger("restart"):
+        if gps():
+            gps(False)
+        send("RDY")
     path = os.path.join(d, "sms")
     bank = os.path.join(d, "sms_bank")
     if os.path.exists(bank):

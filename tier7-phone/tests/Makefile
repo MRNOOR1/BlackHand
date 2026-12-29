@@ -1,5 +1,5 @@
 # Tier 7 host tests: SMS PDUs, modem replies, the software serial and history
-# writes. The daemon itself is driven by tier 8's UI test, with a fake modem.
+# writes. The daemon itself is driven by tier 8's and 9's UI tests, with a fake modem.
 CC ?= cc
 CFLAGS ?= -Wall -Wextra -O2
 IPC = ../../tier3-plumbing/blackhand-ipc/src

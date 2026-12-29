@@ -40,7 +40,7 @@ static struct {
     int reg, bars;            /* reg: 1 home, 2 roaming */
     char op[48];
     int timeouts;             /* in a row; three and the modem is gone */
-    long next_bringup, last_pwrkey, next_net, next_inbox, next_ring, next_calls;
+    long next_bringup, last_pwrkey, next_net, next_inbox, next_ring, next_calls, next_gps;
     int sync_inbox, poll_calls, reconfigure;
     int tone;                 /* the local tone command: 1 AT+CLDTMF, 2 AT+CTTS, 0 none */
     int beep;                 /* a new SMS was stored */
@@ -55,6 +55,12 @@ static struct {
     char number[32], last_result[16];
     long started, active_since;
 } call;
+
+static struct {
+    int on, have;             /* have: a position since it was turned on */
+    long since, seen;         /* when it was turned on, and the last position */
+    gps_fix fix;
+} gps;
 
 static struct {
     char number[24], body[SMS_BODY_MAX + 1];
@@ -158,6 +164,26 @@ static void refresh_sim(void) {
     else if (r < 0) snprintf(m.sim, sizeof(m.sim), "%s", strstr(err, "not inserted") ? "absent" : "locked");
 }
 
+/* ── GPS ── */
+
+/* The modem refuses to start GPS that runs, or stop it when it doesn't: then
+ * what it says it does counts. */
+static int gps_run(int on) {
+    char line[128] = "";
+    int is = -1;
+    if (simple(on ? "AT+CGPS=1" : "AT+CGPS=0", 3000) == 1) return 1;
+    return cmd("AT+CGPS?", 2000, "+CGPS:", copy_line, line, NULL, 0) == 1 &&
+           sscanf(line, "+CGPS: %d", &is) == 1 && is == on;
+}
+
+static void gps_poll(void) {
+    char line[128] = "";
+    if (cmd("AT+CGPSINFO", 2000, "+CGPSINFO:", copy_line, line, NULL, 0) == 1 && parse_gps(line, &gps.fix) == 0) {
+        gps.have = 1;
+        gps.seen = mono();
+    }
+}
+
 static void configure(void) {
     simple("ATE0", 1000);
     simple("AT+CMEE=2", 1000);              /* errors in words */
@@ -173,6 +199,7 @@ static void configure(void) {
     fprintf(stderr, "blackhand-modem: ring with %s\n", m.tone == 1 ? "AT+CLDTMF" : m.tone == 2 ? "AT+CTTS" : "nothing");
     m.level = -1;
     m.speech = 0;
+    if (!gps_run(gps.on)) memset(&gps, 0, sizeof(gps));
     refresh_sim();
     m.reconfigure = 0;
     m.sync_inbox = m.poll_calls = 1;
@@ -446,6 +473,10 @@ void modem_tick(void) {
         m.next_net = now + 10;
         refresh_network();
     }
+    if (m.present && gps.on && now >= m.next_gps && !call.active) {   /* works without a SIM */
+        m.next_gps = now + 2;
+        gps_poll();
+    }
     if (!m.present || strcmp(m.sim, "ready")) return;
     if (m.sync_inbox || now >= m.next_inbox) sync_inbox();
     if (m.present && outbox_n && !call.active) send_outbox();
@@ -482,7 +513,7 @@ void modem_urc(const char *line, void *ctx) {
 
 cJSON *modem_status(void) {
     static const char *const states[] = {"active", "held", "dialing", "alerting", "incoming", "waiting"};
-    cJSON *s = cJSON_CreateObject(), *c = cJSON_CreateObject();
+    cJSON *s = cJSON_CreateObject(), *c = cJSON_CreateObject(), *g = cJSON_CreateObject();
     cJSON_AddBoolToObject(s, "present", m.present);
     cJSON_AddStringToObject(s, "port", m.present ? m.port : "");
     cJSON_AddStringToObject(s, "error", m.present ? "" : m.error);
@@ -498,6 +529,16 @@ cJSON *modem_status(void) {
     cJSON_AddBoolToObject(c, "muted", call.muted);
     cJSON_AddBoolToObject(c, "speaker", call.speaker);
     cJSON_AddItemToObject(s, "call", c);
+    cJSON_AddBoolToObject(g, "on", m.present && gps.on);
+    cJSON_AddNumberToObject(g, "seconds", gps.on ? (double)(mono() - gps.since) : 0);
+    if (gps.have) {
+        cJSON_AddNumberToObject(g, "age", (double)(mono() - gps.seen));
+        cJSON_AddNumberToObject(g, "lat", gps.fix.lat);
+        cJSON_AddNumberToObject(g, "lon", gps.fix.lon);
+        cJSON_AddNumberToObject(g, "altitude", gps.fix.altitude);
+        cJSON_AddNumberToObject(g, "speed", gps.fix.speed);
+    }
+    cJSON_AddItemToObject(s, "gps", g);
     cJSON_AddNumberToObject(s, "sms_queued", outbox_n);
     cJSON_AddStringToObject(s, "sms_error", sms_error);
     cJSON_AddNumberToObject(s, "sms_unsaved", sms_unsaved);
@@ -611,6 +652,17 @@ const char *modem_sms_send(const char *number, const char *body) {
     snprintf(outbox[outbox_n].body, sizeof(outbox[0].body), "%s", body);
     outbox[outbox_n].next_part = outbox[outbox_n].tries = 0;
     outbox_n++;
+    return NULL;
+}
+
+const char *modem_gps(int on) {
+    if (on && !m.present) return "no modem";
+    if (m.present && !gps_run(on)) return "the modem refused";
+    if (on == gps.on) return NULL;
+    memset(&gps, 0, sizeof(gps));   /* turning it off forgets the position */
+    gps.on = on;
+    gps.since = mono();
+    m.next_gps = 0;
     return NULL;
 }
 

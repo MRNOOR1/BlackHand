@@ -1,5 +1,6 @@
 /* The modem's reply lines, and what a finished call is kept as. */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "parse.h"
@@ -41,10 +42,21 @@ int main(void) {
     assert(parse_cmgl_index("07911326") == -1);
     assert(is_cmti("+CMTI: \"ME\",3") && !is_cmti("+CMT: ,24"));
 
+    gps_fix f;
+    assert(parse_gps("+CGPSINFO:3748.000000,S,14457.000000,E,090926,120000.0,10.2,2.0,0", &f) == 0);
+    assert(fabs(f.lat + 37.8) < 1e-6 && fabs(f.lon - 144.95) < 1e-6 && f.altitude == 10.2 && fabs(f.speed - 3.704) < 1e-6);
+    assert(parse_gps("+CGPSINFO: 4042.767000,N,07400.360000,W,090926,120000.0,-3.0,0", &f) == 0);   /* no course */
+    assert(fabs(f.lat - 40.712783) < 1e-6 && fabs(f.lon + 74.006) < 1e-6 && f.altitude == -3);
+    assert(parse_gps("+CGPSINFO: ,,,,,,,,", &f) == -1 && parse_gps("+CGPSINFO: 0", &f) == -1 && parse_gps("OK", &f) == -1);
+    assert(parse_gps("+CGPSINFO:9061,N,18100,E,090926,120000,0,0,0", &f) == -1);
+    assert(parse_gps("+CGPSINFO:3760,N,14400,E,090926,120000,0,0,0", &f) == -1);
+    assert(parse_gps("+CGPSINFO:nan,N,14400,E,090926,120000,0,0,0", &f) == -1);
+    assert(parse_gps("+CGPSINFO:3748.0,X,14457.0,E,090926,120000,0,0,0", &f) == -1);
+
     assert(!strcmp(call_outcome(1, 1, 0, ""), "answered") && !strcmp(call_outcome(0, 1, 1, ""), "answered"));
     assert(!strcmp(call_outcome(1, 0, 0, ""), "missed") && !strcmp(call_outcome(1, 0, 1, ""), "rejected"));
     assert(!strcmp(call_outcome(0, 0, 1, ""), "cancelled") && !strcmp(call_outcome(0, 0, 0, "BUSY"), "busy"));
     assert(!strcmp(call_outcome(0, 0, 0, "NO ANSWER"), "no_answer") && !strcmp(call_outcome(0, 0, 0, "NO CARRIER"), "failed"));
-    puts("PASS: modem replies parse, call outcomes");
+    puts("PASS: modem replies and positions parse, call outcomes");
     return 0;
 }

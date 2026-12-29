@@ -33,5 +33,11 @@ int parse_cmgl_index(const char *line);
 /* "+CMTI: "ME",3" -> 1 if it announces a new message. */
 int is_cmti(const char *line);
 
+/* "+CGPSINFO: 3748.000000,S,14457.000000,E,090926,120000.0,10.2,2.0,0" (degrees
+ * and minutes; metres; knots) as degrees, metres and km/h. 0, or -1 if it has
+ * no position (all fields are empty until there is one). */
+typedef struct { double lat, lon, altitude, speed; } gps_fix;
+int parse_gps(const char *line, gps_fix *fix);
+
 /* The outcome kept in history for a call that ended. */
 const char *call_outcome(int incoming, int was_active, int hung_up_by_us, const char *last_result);

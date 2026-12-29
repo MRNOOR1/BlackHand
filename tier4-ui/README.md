@@ -4,15 +4,15 @@
 the keypad. Higher tiers plug screens in via `bh_register_screen()` and
 `module.cmake`: Tier 5 registers Bluetooth under Settings > Connectivity (Wi-Fi is this tier's own); Tier 6
 registers Notes, Music, and Memos on the home menu; Tier 8 registers PHONE,
-MESSAGES and CONTACTS. PHONE's `takes_over` brings a ringing call to the front
+MESSAGES and CONTACTS, and Tier 9 GPS. PHONE's `takes_over` brings a ringing call to the front
 from any screen, the lock screen too; a screen's `badge` puts a note on its
 home row and on the lock screen ("2 MISSED"). The status strip's signal is none (`hardware.c`, a weak
 symbol) unless Tier 8 replaces it with the modem's.
 
 **Builds on:** Tier 2 (run via `/etc/blackhand/session-cmd` inside the `bh` tmux
 session) and Tier 3 (IPC, and storage keeps its settings and PIN).
-**Needed by:** Tier 5 (`tier5-bluetooth/ui/`), Tier 6 (`tier6-apps/ui/`), and
-Tier 8 (`tier8-phone-apps/ui/`).
+**Needed by:** Tier 5 (`tier5-bluetooth/ui/`), Tier 6 (`tier6-apps/ui/`),
+Tier 8 (`tier8-phone-apps/ui/`) and Tier 9 (`tier9-gps/ui/`).
 
 ## What's here
 | Item | Role |

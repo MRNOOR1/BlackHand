@@ -20,5 +20,7 @@ const char *modem_mute(int on);
 const char *modem_speaker(int on);
 const char *modem_volume(int level);
 const char *modem_sms_send(const char *number, const char *body);
+/* Off again whenever the daemon starts. */
+const char *modem_gps(int on);
 /* A raw command, for bring-up by hand: its lines, or NULL with *why set. */
 cJSON *modem_raw(const char *cmd, const char **why);
