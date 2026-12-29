@@ -58,7 +58,7 @@ check "dark mode applied when storage answers late" 'soon "$T capture-pane -e -p
 key e
 check "settings main shows Night: ON"          'see "Night: ON"'
 key s e a                                       # settings > security > hand white
-check "lock: HAND WHITE MODE"                  'see "HAND WHITE MODE"'
+check "lock: HAND WHITE MODE, and the date"    'see "HAND WHITE MODE" && see "$(date "+%A %-d %B" | tr a-z A-Z)"'
 key q
 check "Q arms unlock: PRESS E NOW"             'see "PRESS E NOW"'
 sleep 2.2

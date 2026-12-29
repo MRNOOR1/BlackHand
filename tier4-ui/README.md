@@ -6,7 +6,7 @@ the keypad. Higher tiers plug screens in via `bh_register_screen()` and
 registers Notes, Music, and Memos on the home menu; Tier 8 registers PHONE,
 MESSAGES and CONTACTS. PHONE's `takes_over` brings a ringing call to the front
 from any screen, the lock screen too; a screen's `badge` puts a note on its
-home row ("2 MISSED"). The status strip's signal is none (`hardware.c`, a weak
+home row and on the lock screen ("2 MISSED"). The status strip's signal is none (`hardware.c`, a weak
 symbol) unless Tier 8 replaces it with the modem's.
 
 **Builds on:** Tier 2 (run via `/etc/blackhand/session-cmd` inside the `bh` tmux
@@ -137,6 +137,7 @@ Runs tiers 1–3 first, then:
 |---|---|---|
 | UI at boot | power on | home (first boot) or the lock screen |
 | Every key | W S A D Q E and the digits on home and in settings | each does what Keys above says |
+| Lock screen | look at it | the time, the date, and with tier 8 missed calls and new messages |
 | Lock and PIN | Settings > Security > HAND WHITE, then Q, E, `0000` | locks; a wrong PIN says WRONG PIN; `0000` unlocks |
 | Auto-lock | leave it alone for 60 s | the lock screen |
 | Settings kept | turn dark mode on, `ssh root@<ip> reboot` | still dark after the reboot |

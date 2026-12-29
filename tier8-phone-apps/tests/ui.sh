@@ -70,7 +70,7 @@ check "  then the lock screen again"           'see "HAND WHITE MODE"'
 touch "$B/ring"
 see "INCOMING CALL"
 touch "$B/hangup"
-check "a call missed while locked"             'see "HAND WHITE MODE" && recent "\"outcome\":\"missed\""'
+check "a call missed while locked"             'see "HAND WHITE MODE" && recent "\"outcome\":\"missed\"" && see "PHONE *1 MISSED"'
 
 key q e 0 0 0 0
 check "unlocked: home says 1 MISSED"           'see "PHONE *1 MISSED"'

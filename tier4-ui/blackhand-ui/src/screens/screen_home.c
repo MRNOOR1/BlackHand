@@ -1,5 +1,6 @@
 #include <notcurses/notcurses.h>
 #include <openssl/crypto.h>
+#include <ctype.h>
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
@@ -62,12 +63,16 @@ static void draw_hand_white(struct ncplane *phone)
 
     time_t now = time(NULL);
     struct tm tm_now;
-    char tbuf[16] = "00:00";
-    if (localtime_r(&now, &tm_now))
+    char tbuf[16] = "00:00", date[40] = "";
+    if (localtime_r(&now, &tm_now)) {
         snprintf(tbuf, sizeof(tbuf), "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
+        strftime(date, sizeof(date), "%A %-d %B", &tm_now);
+        for (char *c = date; *c; c++) *c = (char)toupper((unsigned char)*c);
+    }
 
     ghost_text(phone, CONTENT_START_ROW + 2, CONTENT_COL, theme_text_muted(), "HAND WHITE MODE");
     ghost_text(phone, CONTENT_START_ROW + 4, CONTENT_COL, theme_text_primary(), tbuf);
+    ghost_text(phone, CONTENT_START_ROW + 5, CONTENT_COL, theme_text_muted(), date);
 
     if (hw_pin_prompt) {
         int top = 0, left = 0;
@@ -98,6 +103,11 @@ static void draw_hand_white(struct ncplane *phone)
                        left + UI_POPUP_TEXT_INSET_X, theme_destruct_text(), err);
         ghost_softkeys(phone, "[Cancel]", "");
     } else {
+        menu_item items[MAX_HOME_ITEMS];   /* what waits: "2 MISSED", "3 NEW" */
+        int count = build_menu(items, MAX_HOME_ITEMS), row = CONTENT_START_ROW + 7;
+        for (int i = 0; i < count && row < CONTENT_START_ROW + 9; i++)
+            if (items[i].badge)
+                ghost_label_value(phone, row++, CONTENT_COL, CONTENT_COL + 10, items[i].label, items[i].badge);
         ghost_text(phone, CONTENT_START_ROW + 9, CONTENT_COL, theme_text_muted(),
                    hw_exit_armed ? "PRESS E NOW" : "Q THEN E TO EXIT");
         ghost_softkeys(phone, NULL, NULL);

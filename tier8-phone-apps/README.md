@@ -20,7 +20,7 @@ and Tier 3 (storage).
 
 ## PHONE
 The header shows the operator and signal (`|||.`), or what stops a call: NO
-MODEM, NO SIM, SIM LOCKED, STARTING, NO SERVICE. Home shows "2 MISSED" until
+MODEM, NO SIM, SIM LOCKED, STARTING, NO SERVICE. Home and the lock screen show "2 MISSED" until
 PHONE is opened (when is kept in storage: `phone.calls_seen`).
 
 | When | Keys |
@@ -32,7 +32,7 @@ PHONE is opened (when is kept in storage: `phone.calls_seen`).
 | After | CALL ENDED and its length for 3 s, then PHONE (or the lock screen, if it was locked) |
 
 ## MESSAGES
-Home shows the unread count ("3 NEW").
+Home and the lock screen show the unread count ("3 NEW").
 
 | Where | Keys |
 |---|---|
