@@ -116,6 +116,19 @@ rm -f "$OUT"/build/host-gcc-final-*/.stamp_host_installed
 # never rebuilds a local package when its source changed.
 rm -rf "$OUT"/build/blackhand-*
 
+# Nor does it rebuild any other package when only its options changed. Start
+# over each one whose options differ from the last finished build's.
+grep BR2_PACKAGE_ "$OUT/.config" | sort > "$GEN/packages"
+touch "$OUT/blackhand-packages.stamp"
+changed=$(comm -3 "$OUT/blackhand-packages.stamp" "$GEN/packages")
+for p in $(make -s --no-print-directory -C "$BR" O="$OUT" show-targets); do
+    name=${p^^}
+    if grep -q "BR2_PACKAGE_${name//-/_}[_= ]" <<< "$changed"; then
+        echo ">>> options changed: rebuilding $p"
+        make -C "$BR" O="$OUT" "$p-dirclean"
+    fi
+done
+
 # Buildroot does not track changes to kernel config fragments, kernel source
 # options, or embedded panel init blobs; force a kernel reconfigure/rebuild
 # whenever any of them change.
@@ -155,6 +168,7 @@ if [ -n "$kfrags" ]; then
 fi
 
 make -C "$BR" O="$OUT"
+cp "$GEN/packages" "$OUT/blackhand-packages.stamp"
 
 if [ -n "$kfrags" ]; then
     kconfig=""

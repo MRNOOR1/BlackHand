@@ -32,7 +32,9 @@ The `blackhand-cache` Docker volume holds Buildroot, downloads, ccache and one
 output directory per tier, so a rebuild is incremental. `build.sh` hashes stacked
 `linux.fragment`s, `BR2_LINUX_KERNEL_*` lines, and `tier2-display/blackhand-panel/panel*.txt`
 into `$OUT/blackhand-kernel.stamp` and invalidates the kernel configure/build stamps
-on mismatch. To force a clean build of one tier, run `make shell` and then
+on mismatch. It keeps the last build's package options in
+`$OUT/blackhand-packages.stamp` and starts over each package whose options changed.
+To force a clean build of one tier, run `make shell` and then
 `rm -rf /work/cache/output-tierN`.
 
 ## Tests
