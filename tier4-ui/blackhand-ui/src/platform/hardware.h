@@ -8,6 +8,7 @@
 
 typedef struct {
     int  percent;      /* 0-100, -1: the gauge doesn't answer */
+    bool charging;     /* the cable is in: the phone draws nothing from the cell */
     bool warn;         /* it just became low: say so */
 } battery_status_t;
 

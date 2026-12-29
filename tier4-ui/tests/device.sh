@@ -15,6 +15,7 @@ check "the PIN is a verifier in storage" sh -c 'bh-ipc storage settings.get "{\"
 check "the UI writes nothing past storage" sh -c '[ -z "$(ls /data | grep -v -E "^(content|settings|media|lost\+found)$")" ]'
 
 check "the battery gauge gives a cell's voltage" sh -c 'mv=$(cat /sys/bus/i2c/devices/1-0040/hwmon/hwmon*/in1_input); [ "$mv" -ge 2500 ] && [ "$mv" -le 4500 ]'
+check "and its current, through the board's 4 mOhm" sh -c 'cd /sys/bus/i2c/devices/1-0040/hwmon/hwmon* && [ "$(cat shunt_resistor)" = 4000 ] && ma=$(cat curr1_input) && [ "$ma" -ge -1500 ] && [ "$ma" -le 3000 ]'
 
 # The session's loop restarts the UI if it exits.
 old=$(pidof blackhand-ui); kill "$old"

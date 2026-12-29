@@ -20,18 +20,27 @@ ui() { soon '$T new-session -d -x 30 -y 17 "$B/ui/blackhand-ui 2>> $B/ui.log"'; 
 storage() { "$B/storage" 2>> "$B/storage.log" & spid=$!; soon "[ -S $B/bh-storage.sock ]"; }
 
 export LANG=C.UTF-8 HOME="$B"
-rm -f "$B/battery"
+rm -rf "$B/battery"; mkdir "$B/battery"
+# The cell's mV, and the mA drawn from it: below zero while charging.
+gauge() { echo "$1" > "$B/battery/in1_input"; echo "$2" > "$B/battery/curr1_input"; }
 ui
 check "no battery gauge: the level is unknown" 'see "\[ ? \] ║"'
-echo 3900 > "$B/battery"                        # millivolts: 66%
+gauge 3800 750                                  # at rest 3897 mV: 65%
 check "storage down: the phone stays locked"   'see "HAND WHITE MODE"'
 storage
 check "storage up, first boot: unlocked home"  'see "> SETTINGS"'
-check "battery right-aligned on row 1"         '$T capture-pane -p | sed -n "2p" | grep -q "^.\{23\}\[▓▓░\] ║$"'
+check "battery right-aligned on row 1"         '$T capture-pane -p | sed -n "2p" | grep -q "^.\{22\} \[▓▓░\] ║$"'
+# The phone's own readings just before and after the cable came out: one level.
+gauge 3902 -1190
+check "on the cable: a +, and 3902 mV isn't taken for 66%" 'see " +\[▓░░\] ║"'
+gauge 3644 750
+check "off the cable: the same level, no +"    'see "  \[▓░░\] ║"'
 
-echo 3600 > "$B/battery"
+gauge 3500 750
 check "a low battery says so"                  'see "BATTERY LOW 8%" && see "\[░░░\] ║"'
-echo 3900 > "$B/battery"
+gauge 3700 -1190
+check "  and stops when the cable goes in"     'gone "BATTERY LOW" && see "+\[░░░\] ║"'
+gauge 3800 750
 
 key e e a                                       # settings > appearance > toggle
 check "dark mode on"                           'see "DARK MODE  *ON"'

@@ -2,4 +2,7 @@
 # drivers and name the chip by hand.
 modprobe i2c-bcm2835 && modprobe ina2xx
 echo ina219 0x40 > /sys/bus/i2c/devices/i2c-1/new_device
+# The carrier's shunt (R39) is 4 mOhm; the driver takes 10, and then its current
+# is wrong. In a loop because sh doesn't expand a * after >.
+for f in /sys/bus/i2c/devices/1-0040/hwmon/hwmon*/shunt_resistor; do echo 4000 > "$f"; done
 [ -d /sys/bus/i2c/devices/1-0040/hwmon ] || say "battery: WARNING no gauge at 0x40 on I2C1"
