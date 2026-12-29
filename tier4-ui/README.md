@@ -18,12 +18,12 @@ Tier 8 (`tier8-phone-apps/ui/`).
 | Item | Role |
 |---|---|
 | `notcurses/` | notcurses 3.0.11 (`notcurses.hash` verified): no multimedia, no C++, no GPM |
-| `config.txt`, `linux.fragment`, `overlay/etc/init.d/S40-battery` | the battery gauge: an INA219 at 0x40 on I2C1, named by hand because there is no udev. `hardware.c` reads the cell's voltage and current every 10 s |
+| `config.txt`, `linux.fragment`, `overlay/etc/init.d/S40-battery` | the battery gauge: an INA219 at 0x40 on I2C1, named by hand because there is no udev. `hardware.c` reads the cell's voltage and current every 10 s. At 0 % (3.3 V at rest) for three readings, off the cable, the phone powers off |
 | `overlay/etc/localtime` | a link to `/run/localtime`: the time zone picked in Settings > Region, for every program. The zones are Buildroot's tzdata (`buildroot.fragment`) |
 | `overlay/etc/blackhand/session-cmd` | tier 2 `bh-session` drop-in (`exec /usr/bin/blackhand-ui`) |
 | `blackhand-ui/src/` | the UI (CMake, `-Wall -Wextra`), 30×17 grid |
 | `main.c`, `ui.c`, `ui.h` | event loop, key filter (`bh_should_dispatch_key`), and `bh_screen_t` screen registration table |
-| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, Wi-Fi under it, Region (country and time zone), System Info (the build, the IP address, the space left on `/data`), Power Off) |
+| `screens/` | home (dynamic `BH_MOUNT_HOME_MENU` + lock screen + PIN prompt) and settings (Appearance with Dark Mode + Timeout, Security, Sound, dynamic Connectivity, Wi-Fi under it, Region (country and time zone), System Info (the build, the IP address, the space left on `/data`, the battery), Power Off) |
 | `services/` | independent `appearance`/`security`/`sound` settings, PIN + persisted `fail_count` lockout, theme, multitap text entry, Wi-Fi (`wifi_service.c`, wpa_supplicant's control socket), and the region (`region_service.c`) |
 | `bh_skin.c`, `frame_renderer.c`, `draw_utils.c` | border, status strip, header/footer rules, UTF-8 `wcwidth()` clipping/sanitization (`bh_utf8_fit`, `bh_sanitize`), list rows, and popups |
 | `ui-ipcs/storage_ipc.c` | the UI's calls to storage over `ipc_call()` |
@@ -97,10 +97,11 @@ the PIN.
   - an unreadable PIN value unlocks nothing and is never overwritten
 - `ui.sh`: the real UI, built from the sources `CMakeLists.txt` lists, in a
   30×17 tmux window on the real storage daemon:
-  - no battery gauge: `[ ? ]`; a low cell: `BATTERY LOW 8%`, gone on the cable
+  - no battery gauge: `?%`; a low cell: `BATTERY LOW 8%`, gone on the cable
+  - an empty cell powers the phone off, but not one dip, nor on the cable
   - one level just before and just after the cable comes out, and a `+` while it's in
   - storage down: the phone stays locked
-  - storage up, first boot: unlocked home, `[▓▓░]` right-aligned on row 1
+  - storage up, first boot: unlocked home, `65%` right-aligned on row 1
   - dark mode on, saved in `appearance.json`, kept after a UI restart
   - dark mode applied when the UI starts before storage answers
   - `Q` exit-arm expires after 2 s, PIN prompt renders `----` and `[Cancel]`
@@ -140,7 +141,7 @@ Runs tiers 1–3 first, then:
 | Settings kept | turn dark mode on, `ssh root@<ip> reboot` | still dark after the reboot |
 | Region | Settings > REGION: pick yours, then `reboot` | the clock is right, and still right after the reboot |
 | Wi-Fi | Settings > Connectivity > WI-FI: join a phone's hotspot (WPA2), then `reboot` | CONNECTED and an address; back on a known network after the reboot |
-| Battery | a full cell, then the phone off the charger for an hour | full, with a `+` on the cable, then less; under 15 % the bracket turns red and BATTERY LOW shows for 10 s |
+| Battery | a full cell, then the phone off the charger for an hour | 100%, with a `+` on the cable, then less; from 15 % it turns red and BATTERY LOW shows for 10 s; at 0 % the phone powers off by itself |
 | Volume buttons | `ssh -t root@<ip> 'hexdump -C /dev/input/event0'`, press VOL+; then `event1` and VOL− (`-t`: through a pipe hexdump holds its output) | lines appear on each press and release (Ctrl-C to stop) |
 
 Passed on the device 2026-11-29 at `e5ac60b`: 13/13, 6/6, 6/6 and 6/6, and by
@@ -151,7 +152,7 @@ keys were driven over SSH (`bh-session`); the board's own keypad is still to try
 - The battery level is the cell's voltage, corrected for its current through a
   measured 0.13 Ohm. The curve is a typical lithium cell's, not this one's, and
   the level still drifts for minutes after the cable moves (20 to 9 % in 43 s, on
-  a nearly empty cell). Nothing powers the phone off when the cell is empty.
+  a nearly empty cell).
 - Screens ask the daemons while drawing. One that is stuck freezes the UI for
   4 s, once, then for 0.2 s each time it is asked until it answers.
 - Wi-Fi joins WPA2 and open networks. WPA3-only, WEP, company (EAP) and hidden

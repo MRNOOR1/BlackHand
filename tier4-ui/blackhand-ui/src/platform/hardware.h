@@ -9,7 +9,8 @@
 typedef struct {
     int  percent;      /* 0-100, -1: the gauge doesn't answer */
     bool charging;     /* the cable is in: the phone draws nothing from the cell */
-    bool warn;         /* it just became low: say so */
+    bool warn;         /* it just became low, or it is empty: say so */
+    bool empty;        /* power off now, before the cell cuts out */
 } battery_status_t;
 
 typedef struct {

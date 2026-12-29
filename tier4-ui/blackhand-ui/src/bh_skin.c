@@ -26,16 +26,10 @@ static void clock_hm(char *buf, size_t n) {
     else                      snprintf(buf, n, "00:00");
 }
 
-/* 3-cell battery bracket " [##.]" using full/low thirds, "+[##.]" on the cable
- * (display width 6). */
-static void battery_bracket(char *buf, size_t n, int pct, bool charging) {
-    if (pct < 0) { snprintf(buf, n, " [ ? ]"); return; }
-    int thirds = (pct + 16) / 33;        /* 0..3 */
-    if (thirds > 3) thirds = 3;
-    if (thirds < 0) thirds = 0;
-    char inner[16] = "";
-    for (int i = 0; i < 3; i++) strcat(inner, i < thirds ? "▓" : "░");
-    snprintf(buf, n, "%c[%s]", charging ? '+' : ' ', inner);
+/* "65%", "+65%" on the cable, "?%" with no gauge. */
+static void battery_text(char *buf, size_t n, int pct, bool charging) {
+    if (pct < 0) snprintf(buf, n, "?%%");
+    else         snprintf(buf, n, "%s%d%%", charging ? "+" : "", pct);
 }
 
 /* signal ramp glyph by bars (0..4). */
@@ -68,8 +62,8 @@ void bh_status_strip(struct ncplane *n) {
 
     put2(n, row, 2, t->mid, t->bg, signal_ramp(c.signal_bars, c.connected));
     put2(n, row, center, t->bright, t->bg, clk);
-    char bat[16]; battery_bracket(bat, sizeof(bat), b.percent, b.charging);
-    put2(n, row, cols - 2 - 6, b.percent >= 0 && b.percent <= BATTERY_LOW ? theme_destruct_text() : t->mid,
+    char bat[16]; battery_text(bat, sizeof(bat), b.percent, b.charging);
+    put2(n, row, cols - 2 - (int)strlen(bat), b.percent >= 0 && b.percent <= BATTERY_LOW ? theme_destruct_text() : t->mid,
          t->bg, bat);
     if (b.warn) {
         char low[24];

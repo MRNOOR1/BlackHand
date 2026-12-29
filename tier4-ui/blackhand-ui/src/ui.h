@@ -83,7 +83,7 @@ void screen_home_on_lock(void);
 void screen_settings_draw(struct ncplane *phone);
 screen_id screen_settings_input(uint32_t key);
 void screen_settings_on_lock(void);
-/* POWER OFF confirmed: main.c saves what it must, then signals PID 1. */
+/* POWER OFF confirmed: main.c does it. */
 int screen_settings_take_poweroff_request(void);
 void screen_settings_poweroff_failed(void);
 

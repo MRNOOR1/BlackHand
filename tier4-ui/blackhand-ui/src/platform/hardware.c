@@ -53,7 +53,7 @@ battery_status_t hardware_get_battery(void)
 {
     static battery_status_t s = { .percent = -1 };
     static int64_t next_ms, warn_until_ms;
-    static int last_mv = -1, warned = 101;
+    static int last_mv = -1, warned = 101, empty_reads;
     int64_t now = bh_now_ms();
 
     if (now >= next_ms) {
@@ -77,8 +77,11 @@ battery_status_t hardware_get_battery(void)
             warned = step;
             warn_until_ms = now + BATTERY_WARN_MS;
         }
+        /* Three readings, half a minute: one call burst doesn't end the day. */
+        empty_reads = s.percent == 0 && !s.charging ? empty_reads + 1 : 0;
+        s.empty = empty_reads >= 3;
     }
-    s.warn = now < warn_until_ms;
+    s.warn = now < warn_until_ms || empty_reads;
     return s;
 }
 

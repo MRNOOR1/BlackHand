@@ -18,6 +18,7 @@
 #include "services/pin_service.h"
 #include "services/region_service.h"
 #include "services/wifi_service.h"
+#include "platform/hardware.h"
 #include "ipc.h"
 #include "ui-ipcs/storage_ipc.h"
 #include "screens/screen_region.h"
@@ -336,6 +337,9 @@ static void draw_info(struct ncplane *phone) {
     ghost_label_value(phone, row + 3, CONTENT_COL, CONTENT_COL + 12, "BUILT", built);
     ghost_label_value(phone, row + 4, CONTENT_COL, CONTENT_COL + 12, "ADDRESS", ip[0] ? ip : "-");
     ghost_label_value(phone, row + 5, CONTENT_COL, CONTENT_COL + 12, "FREE", space);
+    battery_status_t b = hardware_get_battery();
+    snprintf(shown, sizeof(shown), "%d%%%s", b.percent, b.charging ? " CHARGING" : "");
+    ghost_label_value(phone, row + 6, CONTENT_COL, CONTENT_COL + 12, "BATTERY", b.percent < 0 ? "-" : shown);
 
     ghost_softkeys(phone, "[Back]", "");
 }

@@ -16,30 +16,32 @@ see() { soon "$T capture-pane -p | grep -q \"$1\""; }
 # The UI drops a repeat of the same key within 45 ms, so keys are paced.
 key() { for k in "$@"; do $T send-keys "$k"; sleep 0.25; done; }
 # Right after a kill-server tmux can still be closing, and refuses.
-ui() { soon '$T new-session -d -x 30 -y 17 "$B/ui/blackhand-ui 2>> $B/ui.log"'; }
+# Its poweroff is the script in $B/bin, which only leaves a note.
+ui() { soon '$T new-session -d -x 30 -y 17 "PATH=$B/bin:\$PATH $B/ui/blackhand-ui 2>> $B/ui.log"'; }
 storage() { "$B/storage" 2>> "$B/storage.log" & spid=$!; soon "[ -S $B/bh-storage.sock ]"; }
 
 export LANG=C.UTF-8 HOME="$B"
-rm -rf "$B/battery"; mkdir "$B/battery"
+rm -rf "$B/battery" "$B/bin" "$B/power"; mkdir "$B/battery" "$B/bin"
+for c in poweroff; do printf '#!/bin/sh\necho %s >> %s\n' $c "$B/power" > "$B/bin/$c"; chmod +x "$B/bin/$c"; done
 # The cell's mV, and the mA drawn from it: below zero while charging.
 gauge() { echo "$1" > "$B/battery/in1_input"; echo "$2" > "$B/battery/curr1_input"; }
 ui
-check "no battery gauge: the level is unknown" 'see "\[ ? \] ║"'
+check "no battery gauge: the level is unknown" 'see " ?% ║"'
 gauge 3800 750                                  # at rest 3897 mV: 65%
 check "storage down: the phone stays locked"   'see "HAND WHITE MODE"'
 storage
 check "storage up, first boot: unlocked home"  'see "> SETTINGS"'
-check "battery right-aligned on row 1"         '$T capture-pane -p | sed -n "2p" | grep -q "^.\{22\} \[▓▓░\] ║$"'
+check "battery right-aligned on row 1"         '$T capture-pane -p | sed -n "2p" | grep -q "^.\{25\}65% ║$"'
 # The phone's own readings just before and after the cable came out: one level.
 gauge 3902 -1190
-check "on the cable: a +, and 3902 mV isn't taken for 66%" 'see " +\[▓░░\] ║"'
+check "on the cable: a +, and 3902 mV isn't taken for 66%" 'see " +22% ║"'
 gauge 3644 750
-check "off the cable: the same level, no +"    'see "  \[▓░░\] ║"'
+check "off the cable: the same level, no +"    'see " 20% ║"'
 
 gauge 3500 750
-check "a low battery says so"                  'see "BATTERY LOW 8%" && see "\[░░░\] ║"'
+check "a low battery says so"                  'see "BATTERY LOW 8%" && see " 8% ║"'
 gauge 3700 -1190
-check "  and stops when the cable goes in"     'gone "BATTERY LOW" && see "+\[░░░\] ║"'
+check "  and stops when the cable goes in"     'gone "BATTERY LOW" && see " +[0-9]% ║"'
 gauge 3800 750
 
 key e e a                                       # settings > appearance > toggle
@@ -149,7 +151,7 @@ check "  the clock follows"                    'see "TIME *Melbourne" && zone Au
 $T kill-server; rm "$B/localtime"; ui
 check "  and set again at the next start"      'zone Australia/Melbourne && clock Australia/Melbourne'
 key e s s s s s e
-check "system info: the address and the free space" 'see "VERSION *T" && see "ADDRESS *10.0.0" && see "FREE *[0-9.]* GB"'
+check "system info: the address and the free space" 'see "VERSION *T" && see "ADDRESS *10.0.0" && see "FREE *[0-9.]* GB" && see "BATTERY *65%"'
 key q w w w w w q
 
 key e s e s a 0 0 0 0                           # security > white wipe > PIN
@@ -161,7 +163,14 @@ check "  and the region is not set, the clock in UTC" 'soon "[ ! -L $B/localtime
 check "  and the networks joined here are gone" 'soon "! grep -q Free $B/wpa-known" && ! connectivity open'
 check "the UI writes nothing past storage"     '[ -z "$(ls $DATA | grep -v -E "^(content|settings)$")" ]'
 
-$T kill-server
+gauge 3150 750; sleep 0.15; gauge 3800 750; sleep 1
+check "a dip to empty: still on"               'see "> SETTINGS" && [ ! -e $B/power ]'
+gauge 3150 -10; sleep 1
+check "empty on the cable: still on"           'see "+0% ║" && [ ! -e $B/power ]'
+gauge 3150 750
+check "empty, off the cable: the phone powers off" 'soon "grep -qx poweroff $B/power"'
+
+$T kill-server 2>/dev/null
 kill $spid $wpid 2>/dev/null; wait $spid $wpid 2>/dev/null
 [ "$fail" -eq 0 ] && echo "PASS: UI on real storage: fail-closed lock, settings, restart, PIN, auto-lock, wipe"
 exit "$fail"

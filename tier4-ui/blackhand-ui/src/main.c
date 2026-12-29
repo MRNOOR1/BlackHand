@@ -18,6 +18,7 @@
 #include "draw_utils.h"
 #include "ipc.h"
 #include "frame_renderer.h"
+#include "platform/hardware.h"
 #include "services/pin_service.h"
 #include "services/region_service.h"
 #include "services/settings_service.h"
@@ -134,6 +135,10 @@ int main(void) {
         int64_t loop_ms = bh_now_ms();
         wifi_tick();
         region_tick();
+        if (screen_settings_take_poweroff_request() || hardware_get_battery().empty) {
+            if (system("poweroff") == 0) break;   /* PID 1 stops the services first */
+            screen_settings_poweroff_failed();
+        }
         screen_id front = bh_screen_taking_over();
         if (front >= 0 && front != current_screen) {
             bh_notify_leave(current_screen);
@@ -236,16 +241,6 @@ int main(void) {
 
         if (prev_screen != current_screen)
             bh_notify_leave(prev_screen);
-
-        if (screen_settings_take_poweroff_request()) {
-#ifdef __linux__
-            /* PID 1 (blackhand-init) powers off on SIGUSR2. */
-            if (kill(1, SIGUSR2) == 0) shutdown_requested = 1;
-            else screen_settings_poweroff_failed();
-#else
-            screen_settings_poweroff_failed();
-#endif
-        }
     }
 
     ncplane_destroy(phone);
