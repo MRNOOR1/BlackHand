@@ -1,9 +1,112 @@
 # Black Hand OS
 
+BlackHand is a phone operating system with its own startup, services and
+terminal-style interface, written in C and run entirely from a keyboard. I built it
+from scratch for a Raspberry Pi CM4 and a custom carrier board. The next version
+moves it to a phone that already exists, the Unihertz Titan 2 Elite, locked down so
+that BlackHand is the only system you use.
+
+![3D render of the first BlackHand carrier board](<img width="1399" height="868" alt="image" src="https://github.com/user-attachments/assets/abb23925-ce91-4c00-a596-e8ca99c4dc4e" />)
+
+*The first BlackHand carrier board (3D render).*
+
+## Why I built it
+I've always wanted to make my own phone. After finishing university I had the time to
+try, and I wanted a project that would teach me embedded and low-level programming
+properly. The goal was a secure, privacy-focused phone, which is why the board has a
+physical kill switch.
+
+## Building it from scratch
+**Raspberry Pi first.** My background is in software, so I began with separate modules,
+such as a modem and speakers, wired to a Raspberry Pi. That proved the idea could work.
+
+**Then a custom board.** I had no hardware design experience, so I set the requirements
+and an engineer drew the schematics. Five boards cost about $1,200.
+
+**The phone software is my own,** on top of Linux and a few open-source libraries.
+Building it meant learning how each layer of a phone works:
+
+- **Startup:** a custom PID 1 and a service manager that restarts anything that fails
+- **System image:** a reproducible Linux build with Docker and Buildroot
+- **Display:** bringing up an SPI panel and drawing a full interface in text
+- **Services:** separate daemons for storage, modem and audio, talking over an IPC library
+- **Phone:** calls, SMS and contacts, down to the commands sent to the modem
+
+## What the first board taught me
+I got about 80% of the way through moving the software onto the board before its
+problems added up:
+
+| Problem | Detail |
+|---|---|
+| Battery safety | Nothing on the board stops the battery from overcharging, which is a fire and explosion risk |
+| Call audio | Bluetooth and wired headphones work for playback and recording, but the modem handles calls on its own, so a call can't go to Bluetooth |
+| Display power | An early check suggests the display's power lines could cause faults. Not confirmed |
+| LoRa | Planned as a big part of the device, but the module was never fitted to the board |
+| Experience | I'm not an electrical engineer, and finding the right parts was hard |
+
+> **Warning:** don't charge a battery with this version of the board.
+
+Problems like these are normal in a first version, and they can be fixed. The
+difference is cost. A software bug costs me time, but every hardware fix means paying
+for new boards and waiting a couple of months. **Money is the reason I'm moving to
+existing hardware.** The design and what I learned come with me.
+
+## BlackHand on the Titan 2 Elite
+I looked at my Apple Watch first, but Apple's hardware is too locked down. The
+[Titan 2 Elite](https://www.unihertz.com/products/titan-2-elite) suits BlackHand
+because it has a physical keyboard, and it can be locked to one system without
+breaking into it.
+
+### Not another app
+BlackHand won't sit next to your other apps, waiting to be opened. It will take over the
+phone:
+
+- The phone starts into BlackHand.
+- Android's home screen, app switcher and notifications are turned off.
+- Nothing opens unless BlackHand allows it.
+- Calls, messages and contacts use BlackHand's own screens. Emergency calls are the one
+  exception.
+
+Android is still there underneath, running the hardware. BlackHand will be installed as
+an Android package and given control of the whole device, using the same feature companies
+use for dedicated work phones. What you see and use is BlackHand.
+
+### Design choices
+| Choice | Why |
+|---|---|
+| Lock Android down instead of replacing it | Calls, charging and power management keep working, and there's far less risk of breaking the phone |
+| Leave the bootloader locked | The phone's own security stays intact, and nothing has to be flashed |
+| Keep one C core for both devices | Screens, theme, PIN, contacts, messages and history stay the same code, about 7,000 of 11,000 lines |
+| Let Android run the modem, audio and battery | My board struggled with these, and the phone already does them safely |
+| Keep the built-in dialer for emergency calls | Android always sends emergency calls through it, so BlackHand must never block it |
+
+The trade-off is control. On the CM4 I control every layer. On the Titan,
+the layers below BlackHand belong to Android and Unihertz.
+
+## Roadmap
+The CM4 version is the base. The Titan version is planned, and none of it is in this
+repo yet.
+
+1. **Shared core.** Separate the screens, storage and phone logic from the CM4 code,
+   and run them in the Android emulator.
+2. **Home screen.** Run BlackHand on the Titan as its home screen, adapted to the full
+   keyboard.
+3. **Calls and messages.** Make BlackHand the phone and SMS app.
+4. **Daily use.** Use it as my own phone and fix what breaks.
+5. **Lockdown.** Give BlackHand control of the device, so it's the only system you use.
+
+## Hardware files
+The board's schematics and design files are in [`hardware/`](hardware/) for anyone who
+wants to download them or carry the hardware on. It's a first version, so start with the
+[problems listed above](#what-the-first-board-taught-me), and fix the battery charging
+before you build one.
+
+Everything below describes the CM4 version.
+
+## Tiers
 A small phone OS for the CM4 on the BlackHand carrier: Buildroot, its own PID 1,
 a few single-purpose daemons, and a notcurses UI on a 240×280 SPI panel.
 
-## Tiers
 The system is a pyramid. Each tier depends only on the ones below it, and is
 built and tested before the next one is started.
 
@@ -15,6 +118,9 @@ built and tested before the next one is started.
 | 3 | `tier3-plumbing/` | IPC library, storage daemon |
 | 4 | `tier4-ui/` | notcurses UI: home, settings, PIN lock |
 | 5 | `tier5-phone/` | modem, calls, SMS, contacts, volume |
+
+Tiers 1 to 4 have passed their on-device tests (tags `tier1-pass` to `tier4-pass`).
+Tier 5, the phone itself, hasn't yet.
 
 Parked until Tier 5 passes: media (MP3, voice memos), Bluetooth, and extras
 (notes, GPS, themes, LoRa, speech-to-text). They are on branch
