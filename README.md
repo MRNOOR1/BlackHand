@@ -95,13 +95,6 @@ repo yet.
 4. **Daily use.** Use it as my own phone and fix what breaks.
 5. **Lockdown.** Give BlackHand control of the device, so it's the only system you use.
 
-## Hardware files
-The board's schematics and design files are in [`hardware/`](hardware/) for anyone who
-wants to download them or carry the hardware on. It's a first version, so start with the
-[problems listed above](#what-the-first-board-taught-me), and fix the battery charging
-before you build one.
-
-Everything below describes the CM4 version.
 
 ## Tiers
 A small phone OS for the CM4 on the BlackHand carrier: Buildroot, its own PID 1,
