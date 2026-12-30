@@ -1,4 +1,0 @@
-#!/bin/sh
-# Run by wpa_cli -a (services.conf): bh-wifi-event wlan0 CONNECTED|DISCONNECTED.
-# udhcpc doesn't see the network change; restarted, it asks the new one for an address.
-[ "$2" != CONNECTED ] || killall udhcpc
