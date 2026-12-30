@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -31,8 +32,6 @@
 #include <arpa/inet.h>
 #include <pthread.h>
 #include <stdint.h>
-
-#include "ipc.h"
 
 #define SOCK_PATH "/tmp/bh-ipc-selftest.sock"
 
@@ -245,17 +244,22 @@ static void test_send_timeout(void)
     int cfd = ipc_client_connect(SOCK_PATH);
     CHECK(cfd >= 0);
 
-    size_t big = 8u * 1024 * 1024;         /* far beyond any socket buffer */
-    char *msg = malloc(big + 1);
+    size_t chunk = IPC_MAX_MSG - 1;
+    char *msg = malloc(chunk + 1);
     assert(msg);
-    memset(msg, 'Z', big);
-    msg[big] = '\0';
+    memset(msg, 'Z', chunk);
+    msg[chunk] = '\0';
 
     struct timespec t0;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    long ms = 0;
+    int rc = 0;
     errno = 0;
-    int rc = send_msg(cfd, msg);
-    long ms = elapsed_ms(&t0);
+    for (int i = 0; i < 512; i++) {        /* far beyond any socket buffer */
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        rc = send_msg(cfd, msg);
+        ms = elapsed_ms(&t0);
+        if (rc == -1) break;
+    }
     CHECK(rc == -1);
     CHECK(errno == EAGAIN || errno == EWOULDBLOCK);
     printf("       (blocked %ld ms, limit %d s)\n", ms, IPC_TIMEOUT_SEC);
@@ -464,6 +468,131 @@ static void test_ipc_call(void)
     CHECK(r == NULL && err == IPC_ERR_CONNECT);
 }
 
+/* ── 11. transport edge cases (T-027, T-047) ───────────────────────────── */
+static void test_transport_edge_cases(void)
+{
+    printf("transport edge cases (T-027, T-047)\n");
+
+    /* send_msg with len >= IPC_MAX_MSG -> -1 (EMSGSIZE) */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        char *big = malloc(IPC_MAX_MSG + 1);
+        assert(big);
+        memset(big, 'A', IPC_MAX_MSG);
+        big[IPC_MAX_MSG] = '\0';
+        errno = 0;
+        CHECK(send_msg(sv[0], big) == -1);
+        CHECK(errno == EMSGSIZE);
+        free(big);
+        close(sv[0]); close(sv[1]);
+    }
+
+    /* ipc_call with 120-char socket path -> IPC_ERR_INVALID_ARG */
+    {
+        char long_path[128];
+        memset(long_path, 'a', 120);
+        long_path[0] = '/';
+        long_path[120] = '\0';
+        int err = 0;
+        cJSON *r = ipc_call(long_path, "echo", NULL, &err);
+        CHECK(r == NULL && err == IPC_ERR_INVALID_ARG);
+    }
+
+    /* ipc_call receiving {} -> IPC_ERR_RECV; ipc_reply > IPC_MAX_MSG preserves "id" */
+    {
+        int fd = ipc_server_listen(SOCK_PATH);
+        assert(fd >= 0);
+        pid_t pid = fork();
+        assert(pid >= 0);
+        if (pid == 0) {
+            int c1 = accept(fd, NULL, NULL);
+            if (c1 >= 0) {
+                char in[1024];
+                if (recv_msg(c1, in, sizeof(in)) >= 0)
+                    send_msg(c1, "{}");
+                close(c1);
+            }
+            int c2 = accept(fd, NULL, NULL);
+            if (c2 >= 0) {
+                char in[1024];
+                if (recv_msg(c2, in, sizeof(in)) >= 0) {
+                    char *big = malloc(IPC_MAX_MSG + 1);
+                    assert(big);
+                    memset(big, 'X', IPC_MAX_MSG);
+                    big[IPC_MAX_MSG] = '\0';
+                    ipc_reply(c2, 42, cJSON_CreateString(big));
+                    free(big);
+                }
+                close(c2);
+            }
+            close(fd);
+            _exit(0);
+        }
+        close(fd);
+
+        int err = 0;
+        cJSON *r = ipc_call(SOCK_PATH, "empty", NULL, &err);
+        CHECK(r == NULL && err == IPC_ERR_RECV);
+
+        char resp[IPC_MAX_MSG];
+        int rc = ipc_request(SOCK_PATH, "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"big\"}",
+                             resp, sizeof(resp));
+        CHECK(rc == IPC_OK);
+        cJSON *obj = cJSON_Parse(resp);
+        CHECK(obj != NULL);
+        if (obj) {
+            cJSON *rid = cJSON_GetObjectItem(obj, "id");
+            cJSON *rerr = cJSON_GetObjectItem(obj, "error");
+            CHECK(cJSON_IsNumber(rid) && rid->valueint == 42);
+            CHECK(cJSON_IsString(rerr) && strcmp(rerr->valuestring, "reply too large") == 0);
+            cJSON_Delete(obj);
+        }
+
+        waitpid(pid, NULL, 0);
+        unlink(SOCK_PATH);
+    }
+
+    /* Slow-trickling peer (1 byte every 200 ms vs 1 s SO_RCVTIMEO) hits deadline ~1 s */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        struct timeval tv = { 1, 0 };
+        assert(setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+
+        pid_t pid = fork();
+        assert(pid >= 0);
+        if (pid == 0) {
+            close(sv[1]);
+            uint32_t net = htonl(20);
+            ssize_t w = write(sv[0], &net, sizeof(net));
+            (void)w;
+            for (int i = 0; i < 20; i++) {
+                nap_ms(200);
+                if (write(sv[0], "x", 1) <= 0) break;
+            }
+            close(sv[0]);
+            _exit(0);
+        }
+        close(sv[0]);
+
+        char buf[64];
+        struct timespec t0;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        errno = 0;
+        int rc = recv_msg(sv[1], buf, sizeof(buf));
+        long ms = elapsed_ms(&t0);
+        printf("       (slow trickle timed out in %ld ms, limit 1000 ms)\n", ms);
+        CHECK(rc == -1);
+        CHECK(errno == EAGAIN || errno == EWOULDBLOCK);
+        CHECK(ms >= 800 && ms < 2200);
+
+        close(sv[1]);
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+    }
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -482,6 +611,7 @@ int main(void)
     test_ipc_request_too_large();
     test_connect_timeout();
     test_ipc_call();
+    test_transport_edge_cases();
 
     printf(failures ? "\n%d CHECK(S) FAILED\n" : "\nALL CHECKS PASSED\n", failures);
     return failures ? 1 : 0;

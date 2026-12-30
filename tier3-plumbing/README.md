@@ -4,7 +4,7 @@
 daemon, the only writer of `/data`.
 
 **Builds on:** Tier 1 (the service manager starts storage).
-**Needed by:** Tier 4 (the UI's contacts, settings, PIN and draft) and Tier 5 (the
+**Needed by:** Tier 4 (the UI's contacts, settings, PIN and draft), Tier 6 (notes) and Tier 7 (the
 modem writes call and SMS history).
 
 ## What's here
@@ -12,16 +12,19 @@ modem writes call and SMS history).
 |---|---|
 | `blackhand-ipc/` | `libblackhand-ipc.a`: length-prefixed JSON over Unix sockets, `ipc_reply`, `ipc_call`, cJSON, E.164 numbers. Linked into every daemon; on the device only `bh-ipc` is installed |
 | `bh-ipc` | `bh-ipc storage contacts.list`: one request from the shell, for testing without the UI. `-` reads the JSON from stdin, for use over ssh |
-| `blackhand-storage/` | the storage daemon on `/run/bh-storage.sock` |
-| `services.conf` | starts storage |
+| `blackhand-storage/` | the storage daemon on `/run/bh-storage.sock` (runs as `bh-storage`) |
+| `services.conf` | starts storage as `user = bh-storage` |
+| `overlay/etc/init.d/S20-storage` | sets `0700` `bh-storage` ownership on `/data` and `1775` `bh-ipc` on `/run` |
 
 ## Data layout
 ```
 /data/content/contacts/contacts.json      [{name, number}]
 /data/content/numbers/<E.164>/sms.json    that number's SMS
 /data/content/numbers/<E.164>/calls.json  that number's calls
+/data/content/numbers/@<hex>/sms.json     SMS from a name ("Vodafone"), the name in hex
 /data/content/draft.json                  the one unsent SMS
-/data/settings/<group>.json               appearance, sound, security, connectivity
+/data/content/notes.json                  [{id, ts, text}], last edited first
+/data/settings/<group>.json               appearance, sound, security, connectivity, phone
 ```
 - History is keyed by number, never by contact. A contact only puts a name on a
   number, so saving, renaming or deleting one never touches history.
@@ -33,16 +36,33 @@ modem writes call and SMS history).
 The full method list is at the top of `storage_service.c`.
 
 ## Contracts
-- **IPC:** one message is at most 32 KB. Every client socket times out after 20 s;
-  daemons answer each request with bounded work. A broken frame closes the stream.
-  `ipc_call` is safe to call from several threads at once.
-- **Storage:** every write is atomic (tmp, fsync, rename, fsync dir). `/data` and
-  everything in it is owner-only (0700 directories, 0600 files). A file that exists
-  but doesn't parse is an error, never "empty", and is never overwritten. Each
-  number keeps its newest 60 SMS and 200 calls, and history and the thread list
-  drop their oldest entries until they fit one reply. 256 KB is held back so
-  history can still be written when `/data` is full. `storage.wipe` erases
-  everything, corrupt files included.
+- **IPC:** one message is at most 32 KB. Every client socket enforces a 20 s
+  `CLOCK_MONOTONIC` deadline across `send_msg`/`recv_msg` (overridable via
+  `SO_SNDTIMEO`/`SO_RCVTIMEO`); daemons serve one request per accepted connection
+  with bounded work. Sockets are created with `SOCK_CLOEXEC` and owned by group
+  `bh-ipc` (`0660` when present, `0600` otherwise). A broken frame closes the
+  stream. `ipc_call` is safe to call from several threads at once. The UI sets
+  `ipc_wait_ms`, so it waits 4 s, and 0.2 s for a service that was late last time.
+- **Storage:** `blackhand-storage` is the single schema-aware JSON daemon for
+  `/data/content` and `/data/settings` (never SQLite), running unprivileged as
+  `bh-storage` (`user = bh-storage` in `services.conf`, `PR_SET_NO_NEW_PRIVS`).
+  `storage.wipe` and `settings.set` on the `security` group verify `SO_PEERCRED`
+  (allowing `uid == 0` / same-UID host tests and denying other non-root peers
+  with `"permission denied"`).
+  Every write is atomic (tmp with `O_NOFOLLOW`, fsync, rename, fsync dir).
+  `/data`, `/data/content`, `/data/settings`, and `/data/media` directories are
+  owner-only (`0700`), and JSON files under `content/` and `settings/` are
+  `0600` (media files under `/data/media`, e.g. `scp *.mp3` uploads, are exempt
+  from `0600`). A file that exists, is 0 bytes, oversized (> 512 KB), or doesn't
+  parse is an error (`"file unreadable"`), never "empty", and is never
+  overwritten. Each number keeps its newest 60 SMS and 200 calls (up to 1000
+  distinct number directories), and history, `calls_recent`, and the thread list
+  drop their oldest entries until they fit one reply (`<= 31 KB`). Pre-`country_iso`
+  national threads/calls/contacts fall back cleanly on read/mark/delete. 256 KB
+  is held back in `.reserve` so history can still be written when `/data` is
+  full. `storage.wipe` erases everything, corrupt files included, plus
+  `/data/media` (tier 6's music and voice memos, recreating `/data/media/{music,memos}`
+  at `0700` when `/data/media` was present).
 
 ## Tests
 ### Host: `make test TIER=3`
@@ -57,13 +77,15 @@ The full method list is at the top of `storage_service.c`.
   - contacts: save, rename and renumber, one contact per number
   - SMS in and out, calls, a bad number refused
   - the draft: saved, kept, cleared
+  - notes: new and edited, last edited first, first line as the title, too
+    long or empty refused, deleted
   - settings by group; an unknown group refused
   - `/data` and every file owner-only, starting from a 0755 `/data` as in the image
   - everything survives a restart: contacts, unread count, mark read, recent calls
   - E.164: a national number is filed under `+61...` and found in either form
   - 40 SMS of 1000 characters still list; 400 threads still list, newest first
   - a corrupt file is an error and is never overwritten
-  - a wipe removes everything
+  - a wipe removes everything, `/data/media` too
 
 ### Device: `make device-test TIER=3 HOST=<ip>`
 Runs tiers 1 and 2 first, then:
@@ -98,4 +120,4 @@ listed after a reboot at 12:55:46.
 - A contact has one number, and the whole contact list is one reply: about 400
   contacts fit.
 - The wipe is a logical delete, not a secure erase.
-- `ipc_dispatch.h` is still installed for the tier 5 daemons; it goes with tier 5.
+- `ipc_dispatch.h` is still installed for the tier 7 daemons; it goes with tier 7.

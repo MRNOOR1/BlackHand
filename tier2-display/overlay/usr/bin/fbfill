@@ -12,8 +12,20 @@ set -e
 FB=${FB:-/dev/fb0}                  # overridable for the host test
 SYS=${SYS:-/sys/class/graphics/fb0}
 [ -e "$FB" ] || { echo "fbfill: $FB not found" >&2; exit 1; }
-TOTAL=$(( $(cat $SYS/stride) * $(cut -d, -f2 $SYS/virtual_size) ))
-BPP=$(cat $SYS/bits_per_pixel)
+[ -r "$SYS/stride" ] && [ -r "$SYS/virtual_size" ] && [ -r "$SYS/bits_per_pixel" ] \
+    || { echo "fbfill: $SYS sysfs entries not readable" >&2; exit 1; }
+TOTAL=$(( $(cat "$SYS/stride") * $(cut -d, -f2 "$SYS/virtual_size") ))
+BPP=$(cat "$SYS/bits_per_pixel")
+case "$BPP" in
+    32|16) ;;
+    *) echo "fbfill: unsupported bits_per_pixel: $BPP" >&2; exit 1 ;;
+esac
+
+WORK=""
+cleanup() { [ -n "$WORK" ] && rm -rf "$WORK"; }
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 oct() { printf '%03o' "$1"; }
 
@@ -30,12 +42,14 @@ px() {
 # Double one pixel up to the screen size: a pixel-at-a-time shell loop would
 # take minutes, this takes about 17 rounds.
 fill() {
-    px "$1" "$2" "$3" > /tmp/.fbfill
-    while [ "$(wc -c < /tmp/.fbfill)" -lt "$TOTAL" ]; do
-        cat /tmp/.fbfill /tmp/.fbfill > /tmp/.fbfill.d && mv /tmp/.fbfill.d /tmp/.fbfill
+    [ -n "$WORK" ] || WORK=$(mktemp -d)
+    tmp="$WORK/buf"
+    tmp_d="$WORK/buf.d"
+    px "$1" "$2" "$3" > "$tmp"
+    while [ "$(wc -c < "$tmp")" -lt "$TOTAL" ]; do
+        cat "$tmp" "$tmp" > "$tmp_d" && mv "$tmp_d" "$tmp"
     done
-    head -c "$TOTAL" /tmp/.fbfill > "$FB"
-    rm -f /tmp/.fbfill
+    head -c "$TOTAL" "$tmp" > "$FB"
 }
 
 rgb_of() {
@@ -53,7 +67,7 @@ rgb_of() {
 
 if [ "$1" = cycle ]; then
     for c in red green blue white black; do
-        echo "$c"; fill $(rgb_of $c); sleep 2
+        echo "$c"; fill $(rgb_of "$c"); sleep 2
     done
 else
     rgb=$(rgb_of "${1:?usage: fbfill COLOUR|RRGGBB|cycle}")

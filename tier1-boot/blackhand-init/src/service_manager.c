@@ -10,13 +10,17 @@
  * Each service's stdout and stderr are appended to LOG_DIR/<name>.log.
  * Started by blackhand-init, which restarts this program if it dies.
  */
+#define _GNU_SOURCE
+#include "kmsg_log.h"
 #include "restart_policy.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdarg.h>
+#include <grp.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -37,6 +41,7 @@
 typedef struct {
 	char name[32];
 	char exec[256];
+	char user[32];
 	int restart;
 	pid_t pid;            /* 0 while not running */
 	int deaths;           /* recent quick exits; sets the backoff */
@@ -48,23 +53,8 @@ typedef struct {
 static Service services[MAX_SERVICES];
 static int n_services;
 
-static void slog(const char *fmt, ...)
-{
-	static int kmsg = -2;
-	char buf[320];
-	int n = snprintf(buf, sizeof(buf), "<6>svc-mgr: ");
-	va_list ap;
-
-	va_start(ap, fmt);
-	n += vsnprintf(buf + n, sizeof(buf) - n, fmt, ap);
-	va_end(ap);
-	if (n >= (int)sizeof(buf))
-		n = sizeof(buf) - 1;
-	if (kmsg == -2)
-		kmsg = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
-	if (kmsg < 0 || write(kmsg, buf, n) < 0)
-		(void)!write(STDERR_FILENO, buf + 3, n - 3);
-}
+static int kmsg = -2;
+#define slog(...) kmsg_log(&kmsg, "svc-mgr", __VA_ARGS__)
 
 static time_t now_sec(void)
 {
@@ -90,11 +80,42 @@ static char *trim(char *s)
 static char *value_of(char *line, const char *key)
 {
 	size_t len = strlen(key);
-	char *eq;
+	char *p;
 
-	if (strncmp(line, key, len) != 0 || !(eq = strchr(line + len, '=')))
+	if (strncmp(line, key, len) != 0)
 		return NULL;
-	return trim(eq + 1);
+	p = line + len;
+	while (*p && isspace((unsigned char)*p))
+		p++;
+	if (*p != '=')
+		return NULL;
+	return trim(p + 1);
+}
+
+static int valid_service_name(const char *name)
+{
+	if (*name == '\0' || strlen(name) >= sizeof(services[0].name))
+		return 0;
+	if (strchr(name, '/') || strstr(name, ".."))
+		return 0;
+	return 1;
+}
+
+static int count_args(const char *exec)
+{
+	int n = 0;
+	const char *p = exec;
+
+	while (*p) {
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (!*p)
+			break;
+		n++;
+		while (*p && *p != ' ' && *p != '\t')
+			p++;
+	}
+	return n;
 }
 
 static void load_config(void)
@@ -108,23 +129,59 @@ static void load_config(void)
 		return;
 	}
 	while (fgets(buf, sizeof(buf), f)) {
+		size_t blen = strlen(buf);
+		if (blen == sizeof(buf) - 1 && buf[blen - 1] != '\n') {
+			int c = fgetc(f);
+			if (c != EOF) {
+				while (c != '\n' && c != EOF)
+					c = fgetc(f);
+				slog("config line too long (truncated): %.40s\n", buf);
+				continue;
+			}
+		}
+
 		char *line = trim(buf), *v;
 
 		if (*line == '\0' || *line == '#')
 			continue;
 		if (*line == '[') {
+			char *close = strchr(line + 1, ']');
+			if (!close) {
+				slog("ignoring malformed section header: %s\n", line);
+				s = NULL;
+				continue;
+			}
+			*close = '\0';
+			char *name = trim(line + 1);
+			if (!valid_service_name(name)) {
+				slog("ignoring invalid service name: %s\n", name);
+				s = NULL;
+				continue;
+			}
 			if (n_services == MAX_SERVICES) {
 				slog("more than %d services; ignoring the rest\n", MAX_SERVICES);
+				s = NULL;
 				break;
 			}
 			s = &services[n_services++];
 			memset(s, 0, sizeof(*s));
-			line[strcspn(line, "]")] = '\0';
-			snprintf(s->name, sizeof(s->name), "%s", line + 1);
+			snprintf(s->name, sizeof(s->name), "%s", name);
 		} else if (s && (v = value_of(line, "exec"))) {
+			if (strlen(v) >= sizeof(s->exec))
+				slog("%s: exec line truncated\n", s->name);
 			snprintf(s->exec, sizeof(s->exec), "%s", v);
+			if (count_args(s->exec) > MAX_ARGS)
+				slog("%s: more than %d arguments; excess ignored\n",
+				     s->name, MAX_ARGS);
 		} else if (s && (v = value_of(line, "restart"))) {
 			s->restart = strcmp(v, "always") == 0;
+		} else if (s && (v = value_of(line, "user"))) {
+			if (strlen(v) >= sizeof(s->user)) {
+				slog("%s: user name too long; ignoring\n", s->name);
+				s->user[0] = '\0';
+			} else {
+				snprintf(s->user, sizeof(s->user), "%s", v);
+			}
 		} else {
 			slog("ignoring config line: %s\n", line);
 		}
@@ -148,25 +205,59 @@ static void start(Service *s)
 		return;
 	}
 	if (pid == 0) {
-		char cmd[sizeof(s->exec)], *argv[MAX_ARGS + 1], log[64 + sizeof(s->name)];
-		int argc = 0, fd;
+		char cmd[sizeof(s->exec)], *argv[MAX_ARGS + 1];
+		char log[sizeof(LOG_DIR) + sizeof(s->name) + 8];
+		int argc = 0, fd, log_n;
 
 		snprintf(cmd, sizeof(cmd), "%s", s->exec);
 		for (char *t = strtok(cmd, " \t"); t && argc < MAX_ARGS; t = strtok(NULL, " \t"))
 			argv[argc++] = t;
 		argv[argc] = NULL;
+		if (argc == 0)
+			_exit(127);
 
-		snprintf(log, sizeof(log), LOG_DIR "/%s.log", s->name);
-		fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0640);
-		if (fd >= 0) {
-			dup2(fd, STDOUT_FILENO);
-			dup2(fd, STDERR_FILENO);
-			close(fd);
+		log_n = snprintf(log, sizeof(log), LOG_DIR "/%s.log", s->name);
+		if (log_n >= 0 && (size_t)log_n < sizeof(log)) {
+			fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0640);
+			if (fd >= 0) {
+				dup2(fd, STDOUT_FILENO);
+				dup2(fd, STDERR_FILENO);
+				if (fd > 2)
+					close(fd);
+			}
 		}
 		fd = open("/dev/null", O_RDONLY);
 		if (fd >= 0) {
 			dup2(fd, STDIN_FILENO);
-			close(fd);
+			if (fd > 2)
+				close(fd);
+		}
+		if (s->user[0] != '\0') {
+			struct passwd *pw = getpwnam(s->user);
+			if (!pw) {
+				fprintf(stderr, "svc-mgr: unknown user %s\n", s->user);
+				_exit(127);
+			}
+			if (initgroups(pw->pw_name, pw->pw_gid) < 0) {
+				fprintf(stderr, "svc-mgr: initgroups(%s) failed: %s\n",
+					s->user, strerror(errno));
+				_exit(127);
+			}
+			if (setgid(pw->pw_gid) < 0) {
+				fprintf(stderr, "svc-mgr: setgid(%u) failed: %s\n",
+					(unsigned)pw->pw_gid, strerror(errno));
+				_exit(127);
+			}
+			if (setuid(pw->pw_uid) < 0) {
+				fprintf(stderr, "svc-mgr: setuid(%u) failed: %s\n",
+					(unsigned)pw->pw_uid, strerror(errno));
+				_exit(127);
+			}
+			if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0) {
+				fprintf(stderr, "svc-mgr: PR_SET_NO_NEW_PRIVS failed: %s\n",
+					strerror(errno));
+				_exit(127);
+			}
 		}
 		execv(argv[0], argv);
 		fprintf(stderr, "svc-mgr: cannot run %s: %s\n", argv[0], strerror(errno));
@@ -223,7 +314,9 @@ int main(void)
 					exited(&services[i], status, now);
 		for (int i = 0; i < n_services; i++) {
 			Service *s = &services[i];
-			if (restart_due(s->pid != 0, s->restart, s->pending, s->restart_at, now))
+			/* Retry both restart=always services and one-shot fork() failures. */
+			if (restart_due(s->pid != 0, s->restart || s->pending,
+					s->pending, s->restart_at, now))
 				start(s);
 		}
 	}

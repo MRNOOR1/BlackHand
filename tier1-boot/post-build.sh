@@ -5,6 +5,18 @@ set -euo pipefail
 TARGET_DIR="$1"
 
 mkdir -p "${TARGET_DIR}/boot" "${TARGET_DIR}/data"
+chmod 700 "${TARGET_DIR}/data"
+
+SHADOW_FILE="${TARGET_DIR}/etc/shadow"
+if [ ! -f "${SHADOW_FILE}" ] || ! grep -q '^root:' "${SHADOW_FILE}"; then
+    echo "post-build: missing root entry in ${SHADOW_FILE}" >&2
+    exit 1
+fi
+sed -i 's/^root:[^:]*:/root:!:/' "${SHADOW_FILE}"
+grep -q '^root:!:' "${SHADOW_FILE}" || {
+    echo "post-build: failed to lock root in ${SHADOW_FILE}" >&2
+    exit 1
+}
 
 # /etc/dropbear must be a real directory on the ext4 root. Buildroot ships it
 # as a symlink to /var/run/dropbear (tmpfs), which would give the device a new
@@ -15,20 +27,23 @@ if [ -L "${DROPBEAR_DIR}" ] || [ ! -d "${DROPBEAR_DIR}" ]; then
     rm -rf "${DROPBEAR_DIR}"
 fi
 mkdir -p "${DROPBEAR_DIR}"
+chmod 700 "${DROPBEAR_DIR}"
 rm -f "${DROPBEAR_DIR}"/dropbear_*_host_key
 
 # ── Wi-Fi credentials (CYW43455) ────────────────────────────────────────────
 # /etc/wpa_supplicant.conf is generated from the build environment so the SSID
 # and passphrase are never committed. Wi-Fi is the board's ONLY network path,
 # but a missing config must NEVER abort target-finalize: every failure below
-# warns and carries on. S10-wifi skips Wi-Fi when the file is absent.
+# warns and carries on, with a config that has no network: the phone can still
+# join one from Settings (tier 4).
 #
 # The wpa_supplicant package installs a default conf with an OPEN-network
-# catch-all (key_mgmt=NONE) that would join any open AP. Always remove it, so
-# "absent" really means "no Wi-Fi", and stale credentials from an earlier
-# build in a reused TARGET_DIR never survive an unset build.
+# catch-all (key_mgmt=NONE) that would join any open AP. Always replace it, so
+# neither that nor stale credentials from an earlier build in a reused
+# TARGET_DIR survive. It holds a credential: 0600, never briefly readable.
 WPA_CONF="${TARGET_DIR}/etc/wpa_supplicant.conf"
 rm -f "${WPA_CONF}"
+( umask 077; printf 'ctrl_interface=/run/wpa_supplicant\ncountry=AU\nap_scan=1\n' > "${WPA_CONF}" )
 
 # Credentials come from tier1-boot/wifi.env (gitignored, never copied into
 # the image); environment variables win. Lines are KEY=value, read literally
@@ -39,14 +54,20 @@ if [ -f "${WIFI_ENV}" ]; then
     while IFS= read -r line || [ -n "${line}" ]; do
         line="${line%$'\r'}"
         v="${line#*=}"
-        case "${v}" in \'*\'|\"*\") v="${v:1:${#v}-2}" ;; esac
+        if [ "${#v}" -ge 2 ]; then
+            inner="${v:1:${#v}-2}"
+            case "${v}" in
+                \'*\') case "${inner}" in *\'*) ;; *) v="${inner}" ;; esac ;;
+                \"*\") case "${inner}" in *\"*) ;; *) v="${inner}" ;; esac ;;
+            esac
+        fi
         case "${line}" in
             BLACKHAND_WIFI_SSID=*) : "${BLACKHAND_WIFI_SSID:=${v}}" ;;
             BLACKHAND_WIFI_PSK=*)  : "${BLACKHAND_WIFI_PSK:=${v}}" ;;
         esac
     done < "${WIFI_ENV}"
     export BLACKHAND_WIFI_SSID BLACKHAND_WIFI_PSK
-    unset line v
+    unset line v inner
 fi
 
 wifi_warn() {
@@ -83,14 +104,8 @@ else:
 print(ssid.hex(), key)
 ')"; then
         read -r WIFI_SSID_HEX WIFI_PSK_HEX <<< "${WIFI_NET}"
-        # The file holds a credential: create it 0600 (umask first, so it is
-        # never briefly world-readable), root-owned by the image build.
-        (
-            umask 077
-            printf 'country=AU\nap_scan=1\nnetwork={\n\tssid=%s\n\tpsk=%s\n\tkey_mgmt=WPA-PSK\n}\n' \
-                "${WIFI_SSID_HEX}" "${WIFI_PSK_HEX}" > "${WPA_CONF}"
-        )
-        chmod 600 "${WPA_CONF}"
+        printf 'network={\n\tssid=%s\n\tpsk=%s\n\tkey_mgmt=WPA-PSK\n\tproto=RSN\n\tpairwise=CCMP\n\tgroup=CCMP\n\tieee80211w=1\n}\n' \
+            "${WIFI_SSID_HEX}" "${WIFI_PSK_HEX}" >> "${WPA_CONF}"
         echo ">>> Wi-Fi: wrote ${WPA_CONF} (mode 600, hashed PSK, country=AU)"
     else
         wifi_warn "invalid BLACKHAND_WIFI_SSID / BLACKHAND_WIFI_PSK (see error above)"

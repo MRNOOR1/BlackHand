@@ -15,4 +15,8 @@ define BLACKHAND_STORAGE_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/blackhand-storage $(TARGET_DIR)/usr/bin/blackhand-storage
 endef
 
+define BLACKHAND_STORAGE_USERS
+	bh-storage -1 bh-storage -1 * /data - bh-ipc BlackHand Storage
+endef
+
 $(eval $(generic-package))

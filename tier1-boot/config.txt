@@ -7,3 +7,6 @@ disable_splash=1
 boot_delay=0
 # Serial console on UART0 (GPIO14/15), P1 header, 115200 8N1.
 enable_uart=1
+# Carrier volume buttons (GPIO16=VOL-, GPIO25=VOL+)
+dtoverlay=gpio-key,gpio=16,keycode=114,label=volume-down
+dtoverlay=gpio-key,gpio=25,keycode=115,label=volume-up

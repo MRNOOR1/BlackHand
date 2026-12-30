@@ -4,44 +4,32 @@ project(blackhand_ui C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-
 add_executable(blackhand-ui
   main.c
+  ui.c
   bh_skin.c
   draw_utils.c
   frame_renderer.c
   platform/hardware.c
   screens/screen_home.c
   screens/screen_settings.c
+  screens/screen_region.c
+  screens/screen_wifi.c
   services/settings_service.c
   services/theme_service.c
   services/pin_service.c
+  services/multitap_service.c
+  services/wifi_service.c
+  services/region_service.c
   ui-ipcs/storage_ipc.c
 )
 
-
-# tier5-phone/ui: set by blackhand-ui.mk when tier 5 is in the build.
-set(PHONE_UI_DIR "" CACHE PATH "phone apps (tier5-phone/ui)")
-if(PHONE_UI_DIR)
-  set(PHONE_SOURCES
-    phone.c
-    screens/screen_calls.c
-    screens/screen_messages.c
-    screens/screen_contacts.c
-    services/audio_policy.c
-    services/comm_service.c
-    services/contacts_service.c
-    services/draft_service.c
-    services/file_store.c
-    services/multitap_service.c
-    ui-ipcs/audio_ipc.c
-    ui-ipcs/modem_ipc.c
-  )
-  list(TRANSFORM PHONE_SOURCES PREPEND ${PHONE_UI_DIR}/)
-  target_sources(blackhand-ui PRIVATE ${PHONE_SOURCES})
-  target_include_directories(blackhand-ui PRIVATE ${PHONE_UI_DIR})
-  target_compile_definitions(blackhand-ui PRIVATE BLACKHAND_PHONE)
-endif()
+set(BLACKHAND_UI_MODULES "" CACHE STRING "Semicolon-separated higher-tier UI module directories")
+foreach(mod_dir IN LISTS BLACKHAND_UI_MODULES)
+  if(EXISTS "${mod_dir}/module.cmake")
+    include("${mod_dir}/module.cmake")
+  endif()
+endforeach()
 
 target_include_directories(blackhand-ui PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
@@ -55,6 +43,8 @@ target_compile_definitions(blackhand-ui PRIVATE
   _XOPEN_SOURCE=700
   _DEFAULT_SOURCE
 )
+
+target_compile_options(blackhand-ui PRIVATE -Wall -Wextra)
 
 find_path(NOTCURSES_INCLUDE_DIR
   NAMES notcurses/notcurses.h
@@ -115,7 +105,6 @@ set(BLACKHAND_UI_LINK_LIBS
   "${BLACKHAND_IPC_LIBRARY}"
   Threads::Threads
   OpenSSL::Crypto
-  m
 )
 
 if(NOTCURSES_LIBRARY)

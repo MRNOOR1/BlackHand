@@ -12,15 +12,19 @@ CONFIG_NLS_CODEPAGE_437=y
 CONFIG_NLS_ISO8859_1=y
 CONFIG_FW_LOADER=y
 CONFIG_MODULE_COMPRESS_NONE=y
+# Carrier volume buttons (config.txt): built in because there is no udev.
+CONFIG_KEYBOARD_GPIO=y
 
 # The Pi defconfig builds ~1,800 modules (93 MB). These areas are the bulk
 # of them and nothing on the phone uses them. Staging stays: the bcm2835
-# sound driver (tier 5) lives there.
+# sound driver (tier 7) lives there.
 # CONFIG_MEDIA_SUPPORT is not set
 # CONFIG_MD is not set
-# CONFIG_BT is not set
 # CONFIG_NETFILTER is not set
 # CONFIG_IP_SCTP is not set
+# GFS2 selects DLM, and DLM selects IP_SCTP back on.
+# CONFIG_GFS2_FS is not set
+# CONFIG_DLM is not set
 # CONFIG_VSOCKETS is not set
 # CONFIG_BTRFS_FS is not set
 # CONFIG_XFS_FS is not set

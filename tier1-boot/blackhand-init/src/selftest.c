@@ -15,6 +15,9 @@ int main(void) {
     for (int i = 0; i < SVCMGR_MAX_DEATHS; i++) assert(!restart_guard_exhausted(&guard, t));
     assert(restart_guard_exhausted(&guard, t));
     assert(!restart_guard_exhausted(&guard, t + SVCMGR_WINDOW_SEC + 1));
+    RestartGuard early = {0};
+    for (time_t et = 55; et <= 59; et++) assert(!restart_guard_exhausted(&early, et));
+    assert(restart_guard_exhausted(&early, 61) == 1);
     assert(!restart_due(0, 1, 0, 0, 0));
     assert(restart_due(0, 1, 1, 0, 0));
     assert(!restart_due(0, 1, 1, 5, 4));

@@ -11,36 +11,26 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "ui.h"
 #include "config.h"
 #include "draw_utils.h"
+#include "ipc.h"
 #include "frame_renderer.h"
+#include "platform/hardware.h"
 #include "services/pin_service.h"
+#include "services/region_service.h"
 #include "services/settings_service.h"
 #include "services/theme_service.h"
-
-#ifdef BLACKHAND_PHONE
-#include "phone.h"
-#else
-/* Without tier 5 there are no phone apps and no calls. */
-static void phone_init(void) {}
-static void phone_shutdown(void) {}
-static int  phone_tick(screen_id *current, long now_ms) { (void)current; (void)now_ms; return 0; }
-static void phone_screen_changed(screen_id prev, screen_id current) { (void)prev; (void)current; }
-static int  phone_draw(screen_id current, struct ncplane *screen) { (void)current; (void)screen; return 0; }
-static screen_id phone_input(screen_id current, uint32_t key) { (void)key; return current; }
-static int  phone_call_live(void) { return 0; }
-static int  phone_flush(void) { return 0; }
-static int  phone_storage_error(void) { return 0; }
-#endif
+#include "services/wifi_service.h"
 
 /* The phone canvas, centred in the terminal (an SSH window may be bigger). */
 static struct ncplane *create_phone_plane(struct ncplane *std) {
     unsigned term_rows, term_cols;
     ncplane_dim_yx(std, &term_rows, &term_cols);
 
-    int target_rows = PHONE_ROWS;
+    int target_rows = PHONE_SCREEN_ROWS;
     int target_cols = PHONE_COLS;
 
     if (target_rows > (int)term_rows) target_rows = (int)term_rows;
@@ -62,46 +52,24 @@ static struct ncplane *create_phone_plane(struct ncplane *std) {
     return ncplane_create(std, &opts);
 }
 
-/* The screen the draw and input functions see, a child of the phone plane. */
-static struct ncplane *create_screen_plane(struct ncplane *phone) {
-    unsigned rows, cols;
-    ncplane_dim_yx(phone, &rows, &cols);
-
-    struct ncplane_options opts = {
-        .y    = 0,
-        .x    = 0,
-        .rows = (int)rows,
-        .cols = (int)cols,
-        .name = "screen",
-    };
-    return ncplane_create(phone, &opts);
-}
-
 static uint32_t normalize_control_key(uint32_t key) {
     /* The keypad has six control keys, W S A D Q E, plus the number keys.
      * Letters are always controls: text is entered only through the number
      * keys (dial digits, multitap, PIN). They map onto logical actions:
      *
-     *   W → UP      S → DOWN            (scroll / navigate)
-     *   A → PRIMARY (accept/answer/call/send/confirm)
-     *   D → SECONDARY (reject/end/delete/backspace — destructive)
-     *   Q → SOFT_LEFT  (back / cancel / discard)
-     *   E → SOFT_RIGHT (open / new / save / options / next)
+     *   W -> UP      S -> DOWN            (scroll / navigate)
+     *   A -> PRIMARY (accept/answer/call/send/confirm)
+     *   D -> SECONDARY (reject/end/delete/backspace -- destructive)
+     *   Q -> SOFT_LEFT  (back / cancel / discard)
+     *   E -> SOFT_RIGHT (open / new / save / options / next)
      *
-     * Arrow, F-key and Enter bindings are alternates, so a host keyboard can
-     * drive the UI too. Both cases, in case Shift or CapsLock is on. */
+     * F-key alternates are mapped too, so a host keyboard can drive the UI. */
     if (key == 'w' || key == 'W') return NCKEY_UP;
     if (key == 's' || key == 'S') return NCKEY_DOWN;
     if (key == 'a' || key == 'A') return KEY_ACTION_PRIMARY;
     if (key == 'd' || key == 'D') return KEY_ACTION_SECONDARY;
     if (key == 'q' || key == 'Q') return KEY_SOFT_LEFT_ACTION;
     if (key == 'e' || key == 'E') return KEY_SOFT_RIGHT_ACTION;
-
-    if (key == KEY_BIND_UP)     return NCKEY_UP;
-    if (key == KEY_BIND_DOWN)   return NCKEY_DOWN;
-    if (key == KEY_BIND_LEFT)   return NCKEY_LEFT;
-    if (key == KEY_BIND_RIGHT)  return NCKEY_RIGHT;
-    if (key == KEY_BIND_SELECT) return NCKEY_ENTER;
 
     if (key == KEY_BIND_SOFT_LEFT_ALT_1 ||
         key == KEY_BIND_SOFT_LEFT_ALT_2)  return KEY_SOFT_LEFT_ACTION;
@@ -126,10 +94,10 @@ int main(void) {
     setenv("COLORTERM", "truecolor", 0);
     setlocale(LC_ALL, "");
 
+    ipc_wait_ms = 4000;   /* the modem daemon says "busy" after 3 s */
     settings_service_init();
     pin_service_init();
     theme_service_init();
-    phone_init();
 
     struct notcurses_options nc_opts = {
         .flags = NCOPTION_SUPPRESS_BANNERS | NCOPTION_NO_QUIT_SIGHANDLERS,
@@ -146,78 +114,83 @@ int main(void) {
         notcurses_stop(nc);
         return 1;
     }
-    struct ncplane *screen = create_screen_plane(phone);
-    if (!screen) {
-        ncplane_destroy(phone);
-        notcurses_stop(nc);
-        return 1;
-    }
 
     screen_id current_screen = SCREEN_HOME;
-    int tick = 0;
     /* Redraw only after input or every 250 ms: the Pi composites the whole
      * framebuffer on every render, and a 30 fps idle redraw made the UI slow. */
-    int  ui_dirty = 1;
-    long last_draw_ms = 0;
-    uint32_t last_dispatch_key = 0;
-    struct timespec last_dispatch_ts = {0};
+    int     ui_dirty = 1;
+    int     was_locked = 0;
+    int64_t last_draw_ms = 0;
+    bh_key_filter_t key_filter = {0};
+
     struct sigaction stop_action = {0};
     stop_action.sa_handler = request_shutdown;
     sigemptyset(&stop_action.sa_mask);
     sigaction(SIGTERM, &stop_action, NULL);
     sigaction(SIGINT, &stop_action, NULL);
-    struct timespec activity_time;
-    clock_gettime(CLOCK_MONOTONIC, &activity_time);
-    long last_activity_ms = activity_time.tv_sec * 1000L + activity_time.tv_nsec / 1000000L;
-    long last_flush_ms = last_activity_ms;
+
+    int64_t last_activity_ms = bh_now_ms();
 
     while (!shutdown_requested) {
-        struct timespec loop_time;
-        clock_gettime(CLOCK_MONOTONIC, &loop_time);
-        long loop_ms = loop_time.tv_sec * 1000L + loop_time.tv_nsec / 1000000L;
-        /* Auto-lock after the screen timeout, never during a call. */
-        int lock_seconds = settings_service_get_timeout_sec();
-        if (lock_seconds > 0 && !phone_call_live() &&
-            loop_ms - last_activity_ms >= lock_seconds * 1000L &&
+        int64_t loop_ms = bh_now_ms();
+        wifi_tick();
+        region_tick();
+        const char *power = hardware_get_battery().empty ? "poweroff" : screen_settings_take_power_request();
+        if (power) {
+            if (system(power) == 0) break;   /* PID 1 stops the services first */
+            screen_settings_power_failed();
+        }
+        screen_id front = bh_screen_taking_over();
+        if (front >= 0 && front != current_screen) {
+            bh_notify_leave(current_screen);
+            current_screen = front;
+            ui_dirty = 1;
+        }
+        int prevent_lock = bh_any_screen_prevents_autolock();
+        if (prevent_lock) last_activity_ms = loop_ms;
+
+        /* Auto-lock after the screen timeout unless an active screen inhibits it. */
+        int lock_seconds = settings_service_get_int(SETTINGS_KEY_TIMEOUT_SEC);
+        if (lock_seconds > 0 && !prevent_lock &&
+            loop_ms - last_activity_ms >= (int64_t)lock_seconds * 1000 &&
             !settings_service_get_bool(SETTINGS_KEY_HAND_WHITE)) {
             settings_service_set_bool(SETTINGS_KEY_HAND_WHITE, true);
             ui_dirty = 1;
         }
-        if (settings_service_get_bool(SETTINGS_KEY_HAND_WHITE) && !phone_call_live()) {
-            current_screen = SCREEN_HOME;
-        }
-        if (loop_ms - last_flush_ms >= 5000) {
-            phone_flush();
-            last_flush_ms = loop_ms;
-        }
 
-        tick = (tick + 1) % 1000000;
-        if (phone_tick(&current_screen, loop_ms)) ui_dirty = 1;
+        int locked = settings_service_get_bool(SETTINGS_KEY_HAND_WHITE) ? 1 : 0;
+        if (locked && !prevent_lock) {
+            if (!was_locked || current_screen != SCREEN_HOME) {
+                if (current_screen != SCREEN_HOME)
+                    bh_notify_leave(current_screen);
+                bh_notify_lock();
+                current_screen = SCREEN_HOME;
+                ui_dirty = 1;
+            }
+        }
+        was_locked = locked;
 
-        struct timespec dnow;
-        clock_gettime(CLOCK_MONOTONIC, &dnow);
-        long dnow_ms = dnow.tv_sec * 1000L + dnow.tv_nsec / 1000000L;
+        int64_t dnow_ms = bh_now_ms();
         if (ui_dirty || dnow_ms - last_draw_ms >= 250) {
             ui_dirty     = 0;
             last_draw_ms = dnow_ms;
 
             /* Night mode may only load once storage answers, after start-up. */
             theme_service_sync_from_settings();
-            draw_frame(screen, tick);
-            switch (current_screen) {
-                case SCREEN_HOME:       screen_home_draw(screen);       break;
-                case SCREEN_SETTINGS:   screen_settings_draw(screen);   break;
-                default:
-                    if (phone_draw(current_screen, screen)) break;
-                    ghost_text(screen, 4, 3, COL_PLACEHOLDER, TEXT_COMING_SOON);
-                    ghost_text(screen, 6, 3, COL_HINT,        TEXT_GO_HOME);
-                    break;
+            draw_frame(phone);
+            if (current_screen == SCREEN_HOME) {
+                screen_home_draw(phone);
+            } else if (current_screen == SCREEN_SETTINGS) {
+                screen_settings_draw(phone);
+            } else {
+                const bh_screen_t *s = bh_screen_get(current_screen);
+                if (s && s->draw) s->draw(phone);
+                else screen_home_draw(phone);
             }
 
             if (settings_service_save_failed())
-                ghost_text(screen, PHONE_SCREEN_ROWS - 3, CONTENT_COL, theme_destruct_text(), "SETTINGS NOT SAVED");
-            if (phone_storage_error())
-                ghost_text(screen, PHONE_SCREEN_ROWS - 3, CONTENT_COL, theme_destruct_border(), "COMM DATA NOT SAVED");
+                ghost_text(phone, PHONE_SCREEN_ROWS - 4, CONTENT_COL,
+                           theme_destruct_text(), "SETTINGS NOT SAVED");
 
             notcurses_render(nc);
         }
@@ -234,10 +207,9 @@ int main(void) {
         }
         if (key == 0) {
             /* Some backends return immediately instead of waiting the timeout. */
-            struct timespec after; clock_gettime(CLOCK_MONOTONIC, &after);
-            long spent = after.tv_sec * 1000L + after.tv_nsec / 1000000L - loop_ms;
+            int64_t spent = bh_now_ms() - loop_ms;
             if (spent < 33) {
-                struct timespec rest = {0, (33 - spent) * 1000000L};
+                struct timespec rest = {0, (long)(33 - spent) * 1000000L};
                 nanosleep(&rest, NULL);
             }
             continue;
@@ -245,70 +217,34 @@ int main(void) {
         ui_dirty = 1;
 
         key = normalize_control_key(key);
-        if (key == 0) continue;
-
-        /* Held W/S auto-repeat for list scrolling; other repeats are dropped. */
-        if (ni.evtype == NCTYPE_REPEAT &&
-            !(key == NCKEY_UP || key == NCKEY_DOWN)) {
+        int64_t now_ms = bh_now_ms();
+        if (!bh_should_dispatch_key(&key_filter, key, (int)ni.evtype, now_ms))
             continue;
-        }
-
-        struct timespec now_ts;
-        clock_gettime(CLOCK_MONOTONIC, &now_ts);
-        long delta_ms = (now_ts.tv_sec - last_dispatch_ts.tv_sec) * 1000L +
-                        (now_ts.tv_nsec - last_dispatch_ts.tv_nsec) / 1000000L;
-
-        /* Some input stacks send both PRESS and RELEASE for one tap: keep
-         * RELEASE (some keypads need it) but drop it right after the same
-         * key's PRESS, and drop any same key repeated within 45 ms. */
-        if (ni.evtype == NCTYPE_RELEASE && key == last_dispatch_key &&
-            delta_ms >= 0 && delta_ms < 250) {
-            continue;
-        }
-        if (key == last_dispatch_key && delta_ms >= 0 && delta_ms < 45) {
-            continue;
-        }
-        last_activity_ms = now_ts.tv_sec * 1000L + now_ts.tv_nsec / 1000000L;
-        last_dispatch_key = key;
-        last_dispatch_ts = now_ts;
+        last_activity_ms = now_ms;
 
         if (key == NCKEY_RESIZE) {
             ncplane_destroy(phone);
             phone = create_phone_plane(std);
             if (!phone) break;
-            screen = create_screen_plane(phone);
-            if (!screen) {
-                ncplane_destroy(phone);
-                break;
-            }
             continue;
         }
 
         screen_id prev_screen = current_screen;
-        switch (current_screen) {
-            case SCREEN_HOME:       current_screen = screen_home_input(key);       break;
-            case SCREEN_SETTINGS:   current_screen = screen_settings_input(key);   break;
-            default: current_screen = phone_input(current_screen, key); break;
+        if (current_screen == SCREEN_HOME) {
+            current_screen = screen_home_input(key);
+        } else if (current_screen == SCREEN_SETTINGS) {
+            current_screen = screen_settings_input(key);
+        } else {
+            const bh_screen_t *s = bh_screen_get(current_screen);
+            if (s && s->input) current_screen = s->input(key);
+            else current_screen = SCREEN_HOME;
         }
 
-        if (screen_settings_take_poweroff_request()) {
-            int ok = phone_flush() == 0;
-#ifdef __linux__
-            /* PID 1 (blackhand-init) powers off on SIGUSR2. */
-            if (ok && kill(1, SIGUSR2) == 0) shutdown_requested = 1;
-            else screen_settings_poweroff_failed();
-#else
-            (void)ok;
-            screen_settings_poweroff_failed();
-#endif
-        }
-
-        phone_screen_changed(prev_screen, current_screen);
+        if (prev_screen != current_screen)
+            bh_notify_leave(prev_screen);
     }
 
-    phone_flush();
-    ncplane_destroy(phone);   /* and its child, the screen plane */
+    ncplane_destroy(phone);
     notcurses_stop(nc);
-    phone_shutdown();
     return 0;
 }

@@ -6,13 +6,20 @@ INIT = ../blackhand-init/src
 SVC = $(abspath build/svc)
 
 .PHONY: check clean
-check: build/restart-policy.bin $(SVC)/svc-mgr
+check: build/restart-policy.bin build/test-init-supervisor.bin $(SVC)/svc-mgr
 	build/restart-policy.bin
+	build/test-init-supervisor.bin
 	sh svc-mgr.sh $(SVC)
+	sh rcs-logs.sh
+	sh boot-scripts.sh
 
 build/restart-policy.bin: $(INIT)/selftest.c $(INIT)/restart_policy.h
 	mkdir -p build
-	$(CC) $(CFLAGS) -Wno-unused-function $< -o $@
+	$(CC) $(CFLAGS) $< -o $@
+
+build/test-init-supervisor.bin: test_init_supervisor.c $(INIT)/init_supervisor.h $(INIT)/restart_policy.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -I$(INIT) $< -o $@
 
 $(SVC)/svc-mgr: $(INIT)/service_manager.c $(INIT)/restart_policy.h
 	mkdir -p $(SVC)

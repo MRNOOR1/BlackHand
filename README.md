@@ -110,13 +110,13 @@ built and tested before the next one is started.
 | 2 | `tier2-display/` | SPI panel, tmux session `bh` on tty1 and SSH |
 | 3 | `tier3-plumbing/` | IPC library, storage daemon |
 | 4 | `tier4-ui/` | notcurses UI: home, settings, PIN lock |
-| 5 | `tier5-phone/` | modem, calls, SMS, contacts, volume |
+| 5 | `tier5-bluetooth/` | Bluetooth radio, earphones as an ALSA device, the Bluetooth screen |
+| 6 | `tier6-apps/` | notes, music, voice memos; the audio daemon |
+| 7 | `tier7-phone/` | the modem daemon: calls and SMS over the SIM7600 |
+| 8 | `tier8-phone-apps/` | PHONE, MESSAGES and CONTACTS screens |
+| 9 | `tier9-gps/` | the GPS screen: where the phone is |
 
-Tiers 1 to 4 have passed their on-device tests (tags `tier1-pass` to `tier4-pass`).
-Tier 5, the phone itself, hasn't yet.
-
-Parked until Tier 5 passes: media (MP3, voice memos), Bluetooth, and extras
-(notes, GPS, themes, LoRa, speech-to-text). They are on branch
+Parked: extras (themes, LoRa, speech-to-text). They are on branch
 `park/full-features` and tag `pre-rebirth`, and each will come back as its own tier.
 
 Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
@@ -124,12 +124,18 @@ Each tier folder has a `README.md` (purpose, links, known issues) and `tests/`.
 ## Use
 ```
 make image TIER=1                  # -> output/tier1-sdcard.img (tiers 0..1)
-make test TIER=5                   # host tests for tiers 0..5
+make test TIER=9                   # host tests for tiers 0..9
+make update TIER=9 HOST=<ip>       # puts the last image on the phone, over Wi-Fi
 make device-test TIER=1 HOST=<ip>  # on-device checks over SSH
 ```
 Needs Docker. Put Wi-Fi credentials in `tier1-boot/wifi.env` first (see
 `tier1-boot/README.md`).
 
-**Flash:** write `output/tierN-sdcard.img` to the SD card (Raspberry Pi Imager, or
-`dd`). Then copy your SSH public key to the card's boot partition as
-`authorized_keys`.
+**Update:** `make image`, then `make update`. The Mac sends the new version over
+Wi-Fi, and one that fails to start goes back to the old one
+(`tier1-boot/README.md`).
+
+**Flash** only a blank card, or one that no longer starts: write
+`output/tierN-sdcard.img` to it with `dd`, then copy your SSH public key to its
+boot partition as `authorized_keys`. `/data` is its own partition past the
+image, so a reflash keeps it.

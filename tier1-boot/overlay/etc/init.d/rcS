@@ -10,7 +10,10 @@ LOG_CAP=2097152   # bytes kept per log file
 
 hostname -F /etc/hostname
 mkdir -p /boot /data "$LOGDIR" "${CLOCK%/*}"
-mount -t vfat /dev/mmcblk0p1 /boot
+BOOT_MOUNTED=0
+if mount -t vfat -o nosuid,nodev,noexec,umask=077 /dev/mmcblk0p1 /boot; then
+    BOOT_MOUNTED=1
+fi
 
 # Keep the previous boot's logs as *.prev.log.
 for f in "$LOGDIR"/*.log; do
@@ -19,36 +22,101 @@ for f in "$LOGDIR"/*.log; do
 done
 # After an ext4 error the kernel makes / read-only. Log somewhere anyway: the
 # boot partition can be read from a Mac with the card pulled.
-touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/boot/logs
-mkdir -p "$LOGDIR" 2>/dev/null
-touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=/tmp
-exec > "$LOGDIR/last-boot.log" 2>&1
+if ! touch "$LOGDIR/last-boot.log" 2>/dev/null; then
+    if [ "$BOOT_MOUNTED" -eq 1 ]; then
+        LOGDIR=/boot/logs
+        mkdir -p "$LOGDIR" 2>/dev/null
+    fi
+    if ! touch "$LOGDIR/last-boot.log" 2>/dev/null; then
+        LOGDIR=/run/blackhand-logs
+        mkdir -p "$LOGDIR" 2>/dev/null
+        chmod 700 "$LOGDIR" 2>/dev/null
+        touch "$LOGDIR/last-boot.log" 2>/dev/null || LOGDIR=$(mktemp -d /tmp/blackhand-logs.XXXXXX)
+    fi
+fi
+exec >> "$LOGDIR/last-boot.log" 2>&1
 
 # The kernel log, including init and the service manager, from boot onwards.
-cat /dev/kmsg > "$LOGDIR/dmesg.log" &
+cat /dev/kmsg >> "$LOGDIR/dmesg.log" &
 
 # Progress on the panel too, before the UI takes it over.
 say() { echo "$@"; echo "$@" > /dev/tty1; }
 say ">>> Black Hand OS starting"
+[ "$BOOT_MOUNTED" -eq 1 ] || say "boot: WARNING /boot did not mount"
+
+# An update on trial goes back to the old version unless it is kept in time.
+if bh-update trial; then
+    say "update: this version is on trial for 5 minutes"
+    ( sleep 300; bh-update trial && reboot ) &
+fi
+
+# /data is partition 3, from 1 GiB to the end of the card. The image ends
+# before 1 GiB (post-image.sh checks), so a reflash leaves the data alone; it
+# only rewrites the partition table, and the entry is put back here. A
+# filesystem is made only where blkid finds neither a filesystem (TYPE) nor a
+# partition table (PTTYPE); it always reports the partition entry itself.
+DATA_START=2097152   # sectors of 512 bytes: 1 GiB
+mount_data() {
+    [ -e /dev/mmcblk0 ] || return 1
+    if [ ! -e /dev/mmcblk0p3 ]; then
+        echo "start=$DATA_START, type=83" | sfdisk --append --no-reread /dev/mmcblk0 > /dev/null &&
+            partx --add --nr 3 /dev/mmcblk0 || return 1
+        say "data: partition 3 put back"
+    fi
+    if [ "$(cat /sys/class/block/mmcblk0p3/start)" != "$DATA_START" ]; then
+        say "data: WARNING partition 3 does not start at 1 GiB"
+        return 1
+    fi
+    probe=$(blkid -p -o export /dev/mmcblk0p3) || {
+        say "data: WARNING blkid could not read partition 3; left alone"
+        return 1
+    }
+    if ! echo "$probe" | grep -qE '^(TYPE|PTTYPE)='; then
+        mkfs.ext4 -q -L bh-data /dev/mmcblk0p3 || return 1
+        say "data: new filesystem on partition 3"
+    elif ! echo "$probe" | grep -qx 'TYPE=ext4' ||
+         ! echo "$probe" | grep -qx 'LABEL=bh-data'; then
+        say "data: WARNING partition 3 holds something else; left alone"
+        return 1
+    else
+        fsck.ext4 -p /dev/mmcblk0p3 > /dev/null
+        [ $? -lt 4 ] || say "data: WARNING fsck left errors on partition 3"
+    fi
+    mount -t ext4 -o nosuid,nodev,noexec /dev/mmcblk0p3 /data
+}
+mount_data || say "data: WARNING /data is on the root partition; a reflash erases it"
+
+# Partition 4, from 512 MiB up to /data: where bh-update puts a new version
+# while partition 2 runs. A reflash drops the entry too. Only after partition 3
+# is there: sfdisk --append gives the first free number.
+if [ -e /dev/mmcblk0p3 ] && [ ! -e /dev/mmcblk0p4 ]; then
+    echo "start=1048576, size=1048576, type=83" | sfdisk --append --no-reread /dev/mmcblk0 > /dev/null &&
+        partx --add --nr 4 /dev/mmcblk0 || say "update: WARNING no partition 4, so no updates over Wi-Fi"
+fi
 
 # No RTC: restore the last saved time if it is later than the current one,
 # then save it every 5 minutes (tmp + rename, so a power cut can't truncate it).
 if [ -f "$CLOCK" ] && read -r t < "$CLOCK" && [ "$t" -gt "$(date +%s)" ] 2>/dev/null; then
     date -s "@$t" > /dev/null && say "clock: restored"
 fi
-( while sleep 300; do date +%s > "$CLOCK.tmp" && mv -f "$CLOCK.tmp" "$CLOCK"; done ) &
+( while sleep 300; do date +%s > "$CLOCK.tmp" && mv -f "$CLOCK.tmp" "$CLOCK" && sync; done ) &
 
 # No udev, so nothing loads the Wi-Fi driver on its own.
 modprobe brcmfmac || say "wifi: WARNING brcmfmac did not load"
 
 # dropbear only accepts keys. Put your public key on the boot partition.
-if [ -f /boot/authorized_keys ]; then
+if [ "$BOOT_MOUNTED" -eq 1 ] && [ -f /boot/authorized_keys ]; then
     mkdir -p /root/.ssh
     chmod 700 /root/.ssh
-    install -m 600 /boot/authorized_keys /root/.ssh/authorized_keys
-    say "ssh: installed /boot/authorized_keys"
-else
-    say "ssh: WARNING no /boot/authorized_keys, nobody can log in"
+    if install -m 600 /boot/authorized_keys /root/.ssh/authorized_keys; then
+        rm -f /boot/authorized_keys
+        sync
+        say "ssh: installed and removed /boot/authorized_keys"
+    else
+        say "ssh: WARNING failed to install /boot/authorized_keys"
+    fi
+elif [ ! -f /root/.ssh/authorized_keys ]; then
+    say "ssh: WARNING no /boot/authorized_keys or /root/.ssh/authorized_keys, nobody can log in"
 fi
 
 for s in /etc/init.d/S[0-9][0-9]-*; do
@@ -56,13 +124,22 @@ for s in /etc/init.d/S[0-9][0-9]-*; do
 done
 
 say ">>> Black Hand OS ready ($(grep '^tier=' /etc/blackhand/build-id))"
-mkdir -p /boot/logs && cp "$LOGDIR/last-boot.log" /boot/logs/
+if [ "$BOOT_MOUNTED" -eq 1 ]; then
+    if [ "$LOGDIR" != /boot/logs ]; then
+        mkdir -p /boot/logs && cp "$LOGDIR/last-boot.log" /boot/logs/
+    fi
+    sync
+    if [ "$LOGDIR" != /boot/logs ]; then
+        mount -o remount,ro /boot || say "boot: WARNING could not remount /boot read-only"
+    fi
+fi
 
 # Trim every log to its last LOG_CAP bytes, now and every minute. `cat >`
 # rewrites the same inode: services hold their logs open with O_APPEND, and
 # replacing the file would leave them writing to a deleted one.
 cap_logs() {
-    for f in "$LOGDIR"/*.log /boot/logs/*.log; do
+    for f in "$LOGDIR"/*.log; do
+        [ -f "$f" ] || continue
         [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$LOG_CAP" ] || continue
         tail -c "$LOG_CAP" "$f" > "$f.cap" && cat "$f.cap" > "$f"
         rm -f "$f.cap"

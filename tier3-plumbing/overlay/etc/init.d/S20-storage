@@ -1,0 +1,22 @@
+#!/bin/sh
+# Tier 3: prepare /data and /run for blackhand-storage (bh-storage:bh-ipc).
+
+mkdir -p /data /data/content /data/settings
+chown -R bh-storage:bh-storage /data/content /data/settings
+chown bh-storage:bh-storage /data
+chmod 0700 /data /data/content /data/settings
+find /data/content /data/settings -type d -exec chmod 0700 {} +
+find /data/content /data/settings -type f -exec chmod 0600 {} +
+# Made here, not by the root audio daemon (tier 6), so storage can empty them
+# in a factory wipe even on a fresh card.
+# -R: folders of music copied in as root, which the wipe could not empty.
+mkdir -p /data/media/music /data/media/memos
+chown -R bh-storage:bh-storage /data/media
+chmod 0700 /data/media /data/media/music /data/media/memos
+if [ -e /data/.reserve ]; then
+    chown bh-storage:bh-storage /data/.reserve
+    chmod 0600 /data/.reserve
+fi
+
+chgrp bh-ipc /run
+chmod 1775 /run

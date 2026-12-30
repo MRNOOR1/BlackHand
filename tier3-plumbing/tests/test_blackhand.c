@@ -127,14 +127,20 @@ static void test_country_codes(void)
     CHECK(phone_normalize("0061413805252", NULL, out, sizeof(out)) == 0);
     CHECK(strcmp(out, "+61413805252") == 0);
 
-    /* No digits → error. */
+    /* Invalid / bare-prefix / overflow inputs → error. */
     CHECK(phone_normalize("abc", au, out, sizeof(out)) == -1);
-
-    /* phone_is_e164 predicate. */
-    CHECK(phone_is_e164("+61413805252") == 1);
-    CHECK(phone_is_e164("0413805252") == 0);   /* no '+' */
-    CHECK(phone_is_e164("+123") == 0);          /* too short */
-    CHECK(phone_is_e164(NULL) == 0);
+    CHECK(phone_normalize("00", NULL, out, sizeof(out)) == -1);
+    CHECK(phone_normalize("00", au, out, sizeof(out)) == -1);
+    CHECK(phone_normalize("0", au, out, sizeof(out)) == -1);
+    CHECK(phone_normalize("abc123", au, out, sizeof(out)) == -1);
+    CHECK(phone_normalize("1+2", au, out, sizeof(out)) == -1);
+    {
+        char seventy[71];
+        memset(seventy, '1', 70);
+        seventy[70] = '\0';
+        CHECK(phone_normalize(seventy, NULL, out, sizeof(out)) == -1);
+        CHECK(phone_normalize(seventy, au, out, sizeof(out)) == -1);
+    }
 }
 
 /* ── ipc: framing over a socketpair ──────────────────────────────────────*/
