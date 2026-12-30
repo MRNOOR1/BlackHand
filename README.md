@@ -6,9 +6,9 @@ from scratch for a Raspberry Pi CM4 and a custom carrier board. The next version
 moves it to a phone that already exists, the Unihertz Titan 2 Elite, locked down so
 that BlackHand is the only system you use.
 
-![3D render of the first BlackHand carrier board](<img width="1399" height="868" alt="image" src="https://github.com/user-attachments/assets/abb23925-ce91-4c00-a596-e8ca99c4dc4e" />)
+3D render of the first BlackHand carrier board 
+<img width="1399" height="868" alt="image" src="https://github.com/user-attachments/assets/039e935e-4edd-4b63-9296-5fa9eaf4ae5b" />
 
-*The first BlackHand carrier board (3D render).*
 
 ## Why I built it
 I've always wanted to make my own phone. After finishing university I had the time to
