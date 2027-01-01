@@ -17,6 +17,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.blackhand.os.lockdown.BootGuard
 import com.blackhand.os.lockdown.LockdownManager
+import com.blackhand.os.lockdown.PermissionReport
+import com.blackhand.os.phone.CallDirection
 import com.blackhand.os.phone.CallRepository
 import com.blackhand.os.phone.ContactEntry
 import com.blackhand.os.phone.ContactsLookup
@@ -28,27 +30,35 @@ import com.blackhand.os.phone.SmsRepository
 import com.blackhand.os.phone.SmsThreadSummary
 import com.blackhand.os.phone.StatusSnapshot
 import com.blackhand.os.ui.BhAction
+import com.blackhand.os.ui.BhChipSpec
 import com.blackhand.os.ui.BhInputMode
 import com.blackhand.os.ui.BhKey
+import com.blackhand.os.ui.BhStatusBarState
+import com.blackhand.os.ui.BhTextDensity
 import com.blackhand.os.ui.BlackHandTheme
+import com.blackhand.os.ui.ContactDirectoryRow
 import com.blackhand.os.ui.ContactPickerRow
-import com.blackhand.os.ui.HomeRowItem
+import com.blackhand.os.ui.ContactsScreen
 import com.blackhand.os.ui.HomeScreen
+import com.blackhand.os.ui.HomeTelemetry
 import com.blackhand.os.ui.KeyMap
 import com.blackhand.os.ui.MessageThreadRow
 import com.blackhand.os.ui.MessagesScreen
 import com.blackhand.os.ui.MessagesViewMode
 import com.blackhand.os.ui.PhoneCallRow
 import com.blackhand.os.ui.PhoneScreen
+import com.blackhand.os.ui.PhoneTab
 import com.blackhand.os.ui.RecoveryScreen
 import com.blackhand.os.ui.SettingsRowItem
 import com.blackhand.os.ui.SettingsScreen
 import com.blackhand.os.ui.ThreadMessageRow
+import com.blackhand.os.ui.TtyLine
+import com.blackhand.os.ui.TtyLineStyle
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
-    private enum class Screen { Home, Phone, Messages, Settings }
+    private enum class Screen { Home, Phone, Messages, Contacts, Settings }
 
     private lateinit var bootGuard: BootGuard
     private lateinit var lockdown: LockdownManager
@@ -63,17 +73,36 @@ class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf(Screen.Home)
     private var selectedIndex by mutableIntStateOf(0)
     private var darkMode by mutableStateOf(true)
-    private var status by mutableStateOf(StatusSnapshot(0, false, "", "00:00", 100, false))
+    private var textDensity by mutableStateOf(BhTextDensity.Compact)
+    private var status by mutableStateOf(
+        StatusSnapshot(0, false, "NO SIM", "00:00", "--- -- ---", 100, false, false, false, "NET:0B")
+    )
+    private var permReport by mutableStateOf(PermissionReport(0, 6, emptyList()))
 
-    // Home badges
+    // Home TTY shell state
+    private var nextLineId = 1L
+    private var ttyLines by mutableStateOf<List<TtyLine>>(emptyList())
+    private var ttyInput by mutableStateOf("")
+    private val commandHistory = ArrayDeque<String>()
+    private var historyCursor = -1
+
+    // Live telemetry counts
     private var missedCallsCount by mutableIntStateOf(0)
+    private var totalRecentCallsCount by mutableIntStateOf(0)
     private var unreadSmsCount by mutableIntStateOf(0)
+    private var totalSmsThreadsCount by mutableIntStateOf(0)
+    private var cachedContacts by mutableStateOf<List<ContactEntry>>(emptyList())
 
     // Phone screen state
+    private var phoneTab by mutableStateOf(PhoneTab.Keypad)
     private var dialNumber by mutableStateOf("")
     private var phoneNote by mutableStateOf("")
     private var recentCalls by mutableStateOf<List<RecentCall>>(emptyList())
     private var phoneSelectedIndex by mutableIntStateOf(0)
+
+    // Contacts screen state
+    private var contactsFilter by mutableStateOf("")
+    private var contactsSelectedIndex by mutableIntStateOf(0)
 
     // Messages screen state
     private var messagesMode by mutableStateOf(MessagesViewMode.List)
@@ -86,13 +115,67 @@ class MainActivity : ComponentActivity() {
     private var activeThreadMessages by mutableStateOf<List<SmsMessageItem>>(emptyList())
     private var threadScrollOffset by mutableIntStateOf(0)
     private var toInput by mutableStateOf("")
-    private var contactList by mutableStateOf<List<ContactEntry>>(emptyList())
     private var toSelectedIndex by mutableIntStateOf(0)
     private var draftText by mutableStateOf("")
     private var messagesNote by mutableStateOf("")
 
+    // Settings feedback
+    private var settingsNote by mutableStateOf("")
+
     private val isDebuggable: Boolean
         get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    private val shellHost = object : TtyShellHost {
+        override val status get() = this@MainActivity.status
+        override val permReport get() = this@MainActivity.permReport
+        override val darkMode get() = this@MainActivity.darkMode
+        override val textDensity get() = this@MainActivity.textDensity
+        override val isDeviceOwner get() = lockdown.isDeviceOwner()
+        override val isInLockTask get() = lockdown.isInLockTask()
+        override val missedCallsCount get() = this@MainActivity.missedCallsCount
+        override val totalRecentCallsCount get() = this@MainActivity.totalRecentCallsCount
+        override val unreadSmsCount get() = this@MainActivity.unreadSmsCount
+        override val totalSmsThreadsCount get() = this@MainActivity.totalSmsThreadsCount
+        override val cachedContacts get() = this@MainActivity.cachedContacts
+
+        override fun log(text: String, style: TtyLineStyle) = appendLog(text, style)
+        override fun clearLog(banner: String) {
+            ttyLines = listOf(TtyLine(nextLineId++, banner, TtyLineStyle.Muted))
+        }
+        override fun openPhone() = openPhoneScreen()
+        override fun placeCall(number: String) = callRepo.placeCall(number)
+        override fun openMessages() = openMessagesScreen()
+        override fun openSmsCompose(address: String, prefillBody: String?) {
+            openSmsThreadForAddress(address)
+            if (prefillBody != null) {
+                draftText = prefillBody
+                messagesNote = "REVIEW & ALT+ENTER TO SEND"
+                messagesMode = MessagesViewMode.Compose
+            }
+        }
+        override fun loadThreads(limit: Int) = smsRepo.loadThreads(limit)
+        override fun loadRecentCalls(limit: Int) = callRepo.loadRecent(limit)
+        override fun openContacts() = openContactsScreen()
+        override fun openCamera(): Boolean {
+            val pkg = apps.camera ?: return false
+            apps.open(pkg)
+            return true
+        }
+        override fun openSettings() {
+            settingsNote = ""
+            screen = Screen.Settings
+            selectedIndex = 0
+        }
+        override fun lockNow() = lockdown.lockNow()
+        override fun toggleContrast() = toggleDarkMode()
+        override fun toggleDensity() = toggleTextDensity()
+        override fun regrantPermissions(): PermissionReport {
+            lockdown.grantOwnPermissions()
+            this@MainActivity.permReport = lockdown.permissionReport()
+            return this@MainActivity.permReport
+        }
+        override fun refreshAll() = refreshLiveState()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,7 +190,11 @@ class MainActivity : ComponentActivity() {
 
         val uiPrefs = getSharedPreferences("bh_ui_prefs", MODE_PRIVATE)
         darkMode = uiPrefs.getBoolean(KEY_DARK_MODE, true)
-        status = phoneStatus.read()
+        textDensity = if (uiPrefs.getBoolean(KEY_COMFORT_DENSITY, false)) {
+            BhTextDensity.Comfort
+        } else {
+            BhTextDensity.Compact
+        }
 
         val tripped = savedInstanceState == null && bootGuard.recordStartAndCheckTrip()
         if (tripped) {
@@ -115,6 +202,9 @@ class MainActivity : ComponentActivity() {
         }
         crashTripped = tripped
         showingRecovery = !lockdown.armed
+
+        refreshLiveState()
+        initTtyBanner()
 
         enableEdgeToEdge()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -128,14 +218,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BlackHandTheme(darkMode = darkMode) {
+            BlackHandTheme(darkMode = darkMode, density = textDensity) {
+                val bar = buildStatusBarState()
                 if (showingRecovery) {
                     RecoveryScreen(
-                        signalBars = status.signalBars,
-                        connected = status.connected,
-                        time = status.timeText,
-                        batteryPercent = status.batteryPercent,
-                        isCharging = status.isCharging,
+                        status = bar,
                         crashTripped = crashTripped,
                         selectedButton = selectedIndex.coerceIn(0, 1),
                         onRearm = { rearmAndRestart() },
@@ -143,41 +230,52 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     when (screen) {
-                        Screen.Home -> {
-                            val rows = buildHomeRows()
-                            HomeScreen(
-                                signalBars = status.signalBars,
-                                connected = status.connected,
-                                time = status.timeText,
-                                batteryPercent = status.batteryPercent,
-                                isCharging = status.isCharging,
-                                rows = rows,
-                                selectedIndex = selectedIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0)),
-                                onSelectRow = { selectedIndex = it },
-                            )
-                        }
+                        Screen.Home -> HomeScreen(
+                            status = bar,
+                            telemetry = buildHomeTelemetry(),
+                            ttyLines = ttyLines,
+                            promptInput = ttyInput,
+                            chips = buildHomeChips(),
+                        )
 
                         Screen.Phone -> {
                             val callRows = recentCalls.map {
+                                val prefix = when (it.direction) {
+                                    CallDirection.Incoming -> "↙"
+                                    CallDirection.Outgoing -> "↗"
+                                    CallDirection.Missed -> "✕"
+                                    CallDirection.Rejected -> "✕"
+                                    CallDirection.Blocked -> "⊘"
+                                }
                                 PhoneCallRow(
                                     id = it.id,
                                     number = it.number,
                                     label = it.displayName,
+                                    prefix = prefix,
                                     detail = it.detail,
+                                    timeLabel = it.timeLabel,
                                     missed = it.missed,
                                 )
                             }
                             PhoneScreen(
-                                signalBars = status.signalBars,
-                                connected = status.connected,
-                                signalLabel = status.signalLabel,
-                                time = status.timeText,
-                                batteryPercent = status.batteryPercent,
-                                isCharging = status.isCharging,
+                                status = bar,
+                                tab = phoneTab,
                                 dialNumber = dialNumber,
+                                matchedContactLabel = findContactMatchForDial(dialNumber),
                                 note = phoneNote,
                                 recentCalls = callRows,
+                                missedTotal = recentCalls.count { it.missed },
+                                contactsCount = cachedContacts.size,
                                 selectedIndex = phoneSelectedIndex.coerceIn(0, (callRows.size - 1).coerceAtLeast(0)),
+                                onSelectTab = { newTab ->
+                                    phoneTab = newTab
+                                    if (newTab == PhoneTab.Recent) {
+                                        recentCalls = callRepo.loadRecent()
+                                        callRepo.markMissedSeen(recentCalls)
+                                        missedCallsCount = callRepo.missedBadgeCount()
+                                    }
+                                },
+                                onOpenContacts = { openContactsScreen() },
                                 onSelectRecent = { phoneSelectedIndex = it },
                                 onCall = { num -> placeCallFromUi(num) },
                                 onMessageNumber = { num -> openSmsThreadForAddress(num) },
@@ -190,41 +288,78 @@ class MainActivity : ComponentActivity() {
                                 onBackspace = {
                                     if (dialNumber.isNotEmpty()) {
                                         dialNumber = dialNumber.dropLast(1)
+                                        phoneNote = ""
                                     }
                                 },
+                                onClear = {
+                                    dialNumber = ""
+                                    phoneNote = ""
+                                },
+                                onBack = { navigateHome() },
+                            )
+                        }
+
+                        Screen.Contacts -> {
+                            val filtered = filteredDirectoryContacts()
+                            val rows = filtered.map { ContactDirectoryRow(it.name, it.number) }
+                            ContactsScreen(
+                                status = bar,
+                                filterQuery = contactsFilter,
+                                contacts = rows,
+                                totalCount = cachedContacts.size,
+                                selectedIndex = contactsSelectedIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0)),
+                                onSelectIndex = { contactsSelectedIndex = it },
+                                onCall = { num -> placeCallFromUi(num) },
+                                onMessage = { num -> openSmsThreadForAddress(num) },
+                                onClearFilter = {
+                                    contactsFilter = ""
+                                    contactsSelectedIndex = 0
+                                },
+                                onOpenPhone = { openPhoneScreen() },
                                 onBack = { navigateHome() },
                             )
                         }
 
                         Screen.Messages -> {
                             val threadRows = smsThreads.map {
+                                val hasDraft = it.draftPreview.isNotEmpty()
+                                val preview = if (hasDraft) "DRAFT: ${it.draftPreview}" else it.preview
+                                val rightTop = when {
+                                    it.unreadCount > 0 -> "${it.unreadCount} NEW"
+                                    hasDraft -> "DRAFT"
+                                    else -> it.timeLabel
+                                }
+                                val rightSub = if (it.unreadCount > 0 || hasDraft) it.timeLabel else ""
                                 MessageThreadRow(
                                     threadId = it.threadId,
                                     address = it.address,
                                     label = it.displayName,
-                                    preview = it.preview,
-                                    rightText = if (it.unreadCount > 0) "${it.unreadCount} NEW" else it.timeLabel,
+                                    preview = preview,
+                                    rightText = rightTop,
+                                    rightSubText = rightSub,
                                     hasUnread = it.unreadCount > 0,
+                                    hasDraft = hasDraft,
                                 )
                             }
                             val msgRows = activeThreadMessages.map {
-                                ThreadMessageRow(id = it.id, body = it.body, mine = it.mine)
+                                ThreadMessageRow(it.id, it.body, it.mine, it.timeLabel, it.dayLabel)
                             }
-                            val pickerRows = contactList.map {
-                                ContactPickerRow(name = it.name, number = it.number)
+                            val pickerRows = cachedContacts.map { ContactPickerRow(it.name, it.number) }
+                            val activeDraft = if (activeSmsAddress.isNotEmpty()) {
+                                smsRepo.loadDraft(activeSmsAddress).replace('\n', ' ').trim()
+                            } else {
+                                ""
                             }
                             MessagesScreen(
-                                signalBars = status.signalBars,
-                                connected = status.connected,
-                                time = status.timeText,
-                                batteryPercent = status.batteryPercent,
-                                isCharging = status.isCharging,
+                                status = bar,
                                 mode = messagesMode,
                                 filterQuery = messagesFilter,
                                 threads = threadRows,
+                                unreadTotal = unreadSmsCount,
                                 selectedListIndex = messagesSelectedIndex,
                                 activeAddress = activeSmsAddress,
                                 activeTitle = activeSmsTitle,
+                                activeDraftPreview = activeDraft,
                                 threadMessages = msgRows,
                                 threadScrollOffset = threadScrollOffset,
                                 toInput = toInput,
@@ -232,8 +367,22 @@ class MainActivity : ComponentActivity() {
                                 selectedContactIndex = toSelectedIndex,
                                 draftText = draftText,
                                 note = messagesNote,
+                                onClearFilter = {
+                                    messagesFilter = ""
+                                    messagesSelectedIndex = 0
+                                },
+                                onClearTo = {
+                                    toInput = ""
+                                    toSelectedIndex = 0
+                                },
+                                onClearDraft = {
+                                    draftText = ""
+                                    messagesNote = ""
+                                },
                                 onOpenNewMessage = { openNewMessageTo() },
+                                onSelectListIndex = { messagesSelectedIndex = it },
                                 onOpenThread = { row -> openSmsThread(row.address, row.threadId, row.label) },
+                                onCallAddress = { addr -> placeCallFromUi(addr) },
                                 onPickRecipient = { addr -> openSmsThreadForAddress(addr) },
                                 onOpenCompose = { openSmsCompose() },
                                 onSendDraft = { sendCurrentDraft() },
@@ -244,13 +393,10 @@ class MainActivity : ComponentActivity() {
                         Screen.Settings -> {
                             val rows = buildSettingsRows()
                             SettingsScreen(
-                                signalBars = status.signalBars,
-                                connected = status.connected,
-                                time = status.timeText,
-                                batteryPercent = status.batteryPercent,
-                                isCharging = status.isCharging,
+                                status = bar,
                                 rows = rows,
                                 selectedIndex = selectedIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0)),
+                                feedbackNote = settingsNote,
                                 onSelectRow = { selectedIndex = it },
                                 onBack = { navigateHome() },
                             )
@@ -264,7 +410,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        lockdown.engage(this) // grants own permissions + enters Lock Task if Device Owner
+        lockdown.engage(this)
         refreshLiveState()
     }
 
@@ -273,35 +419,28 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             saveDraftIfAny()
-            if (!showingRecovery) {
-                navigateHome()
-            }
+            if (!showingRecovery) navigateHome()
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val bhKey = KeyMap.fromAndroidKeyEvent(event) ?: return super.dispatchKeyEvent(event)
-        if (event.repeatCount > 0 &&
-            bhKey !is BhKey.Up &&
-            bhKey !is BhKey.Down &&
-            bhKey !is BhKey.Backspace
-        ) {
+        if (event.repeatCount > 0 && bhKey !is BhKey.Up && bhKey !is BhKey.Down && bhKey !is BhKey.Backspace) {
             return true
         }
-
-        val inputMode = currentInputMode()
-        val action = KeyMap.map(inputMode, bhKey) ?: return super.dispatchKeyEvent(event)
+        val action = KeyMap.map(currentInputMode(), bhKey) ?: return super.dispatchKeyEvent(event)
         return handleAction(action)
     }
 
     private fun currentInputMode(): BhInputMode {
         if (showingRecovery) return BhInputMode.Menu
         return when (screen) {
-            Screen.Home, Screen.Settings -> BhInputMode.Menu
+            Screen.Home -> BhInputMode.Shell
+            Screen.Settings -> BhInputMode.Menu
             Screen.Phone -> BhInputMode.Dialer
+            Screen.Contacts -> BhInputMode.FilterList
             Screen.Messages -> when (messagesMode) {
-                MessagesViewMode.List -> BhInputMode.FilterList
-                MessagesViewMode.To -> BhInputMode.FilterList
+                MessagesViewMode.List, MessagesViewMode.To -> BhInputMode.FilterList
                 MessagesViewMode.Thread -> BhInputMode.Menu
                 MessagesViewMode.Compose -> BhInputMode.TextBox
             }
@@ -318,17 +457,147 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
-
         return when (screen) {
-            Screen.Home -> handleMenuAction(buildHomeRows().size, action) { idx ->
-                buildHomeRows()[idx].onOpen()
-            }
+            Screen.Home -> handleShellAction(action)
             Screen.Settings -> handleMenuAction(buildSettingsRows().size, action) { idx ->
                 buildSettingsRows()[idx].onActivate()
             }
             Screen.Phone -> handlePhoneAction(action)
+            Screen.Contacts -> handleContactsAction(action)
             Screen.Messages -> handleMessagesAction(action)
         }
+    }
+
+    private fun handleShellAction(action: BhAction): Boolean {
+        when (action) {
+            is BhAction.TypeChar -> {
+                if (ttyInput.length < MAX_CMD_LEN) {
+                    ttyInput += action.char
+                    historyCursor = -1
+                }
+            }
+            BhAction.DeleteChar -> if (ttyInput.isNotEmpty()) ttyInput = ttyInput.dropLast(1)
+            BhAction.Back -> {
+                ttyInput = ""
+                historyCursor = -1
+            }
+            BhAction.Autocomplete -> {
+                val matches = TtyShell.autocomplete(ttyInput)
+                when (matches.size) {
+                    0 -> Unit
+                    1 -> ttyInput = matches.first()
+                    else -> appendLog("matches: ${matches.joinToString("  ")}", TtyLineStyle.Muted)
+                }
+            }
+            BhAction.MoveUp -> if (commandHistory.isNotEmpty()) {
+                historyCursor = (historyCursor + 1).coerceAtMost(commandHistory.size - 1)
+                ttyInput = commandHistory[commandHistory.size - 1 - historyCursor]
+            }
+            BhAction.MoveDown -> if (historyCursor > 0) {
+                historyCursor--
+                ttyInput = commandHistory[commandHistory.size - 1 - historyCursor]
+            } else {
+                historyCursor = -1
+                ttyInput = ""
+            }
+            BhAction.Activate -> {
+                val cmd = ttyInput.trim()
+                ttyInput = ""
+                historyCursor = -1
+                if (cmd.isNotEmpty()) runTtyCommand(cmd)
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun runTtyCommand(raw: String) {
+        val cmd = raw.trim()
+        if (cmd.isEmpty()) return
+        if (commandHistory.lastOrNull() != cmd) {
+            commandHistory.addLast(cmd)
+            if (commandHistory.size > 40) commandHistory.removeFirst()
+        }
+        TtyShell.execute(cmd, shellHost)
+    }
+
+    private fun initTtyBanner() {
+        val permState = if (permReport.missing.isEmpty()) {
+            "perms ${permReport.granted}/${permReport.total} bound"
+        } else {
+            "perms ${permReport.granted}/${permReport.total} (${permReport.missing.joinToString()})"
+        }
+        ttyLines = listOf(
+            TtyLine(nextLineId++, "[ok] tty1 online · $permState", TtyLineStyle.Accent),
+            TtyLine(nextLineId++, "[nav] 1:phone  2:sms  3:dir  4:cam  5:set  0:white", TtyLineStyle.Dim),
+            TtyLine(nextLineId++, "[tip] try \"sysinfo\", \"inbox\", \"recents\", or \"help\"", TtyLineStyle.Muted),
+        )
+    }
+
+    private fun appendLog(text: String, style: TtyLineStyle) {
+        val updated = ttyLines + TtyLine(nextLineId++, text, style)
+        ttyLines = if (updated.size > 60) updated.takeLast(60) else updated
+    }
+
+    private fun buildStatusBarState(): BhStatusBarState {
+        val tag = if (showingRecovery) "rec" else when (screen) {
+            Screen.Home -> "tty"
+            Screen.Phone -> "tel"
+            Screen.Messages -> "sms"
+            Screen.Contacts -> "dir"
+            Screen.Settings -> "set"
+        }
+        return BhStatusBarState(
+            windowTag = tag,
+            signalBars = status.signalBars,
+            connected = status.connected,
+            signalLabel = status.signalLabel,
+            netTrafficLabel = status.netTrafficLabel,
+            time = status.timeText,
+            batteryPercent = status.batteryPercent,
+            isCharging = status.isCharging,
+            locked = lockdown.isInLockTask(),
+        )
+    }
+
+    private fun buildHomeTelemetry(): HomeTelemetry {
+        val alert = when {
+            status.batteryPercent in 0..15 && !status.isCharging ->
+                "! LOW BATTERY (${status.batteryPercent}%) — CONNECT POWER"
+            permReport.missing.isNotEmpty() ->
+                "! PERMS MISSING (${permReport.missing.joinToString()}) — RUN \"perms\""
+            unreadSmsCount > 0 && missedCallsCount > 0 ->
+                "● $unreadSmsCount UNREAD SMS · $missedCallsCount MISSED CALLS"
+            unreadSmsCount > 0 ->
+                "● $unreadSmsCount UNREAD SMS — TYPE \"inbox\" OR \"2\""
+            missedCallsCount > 0 ->
+                "● $missedCallsCount MISSED CALLS — TYPE \"recents\" OR \"1\""
+            else -> ""
+        }
+        return HomeTelemetry(
+            dateText = status.dateText,
+            deviceOwner = lockdown.isDeviceOwner(),
+            lockTask = lockdown.isInLockTask(),
+            missedCalls = missedCallsCount,
+            totalRecentCalls = totalRecentCallsCount,
+            unreadSms = unreadSmsCount,
+            totalSmsThreads = totalSmsThreadsCount,
+            contactsCount = cachedContacts.size,
+            permsGranted = permReport.granted,
+            permsTotal = permReport.total,
+            alertLine = alert,
+        )
+    }
+
+    private fun buildHomeChips(): List<BhChipSpec> = buildList {
+        val phoneLabel = if (missedCallsCount > 0) "1:tel($missedCallsCount)" else "1:tel"
+        val smsLabel = if (unreadSmsCount > 0) "2:sms($unreadSmsCount)" else "2:sms"
+        add(BhChipSpec(phoneLabel, highlight = missedCallsCount > 0) { runTtyCommand("phone") })
+        add(BhChipSpec(smsLabel, highlight = unreadSmsCount > 0) { runTtyCommand("sms") })
+        add(BhChipSpec("3:dir") { runTtyCommand("contacts") })
+        if (apps.camera != null) add(BhChipSpec("4:cam") { runTtyCommand("cam") })
+        add(BhChipSpec("5:set") { runTtyCommand("set") })
+        if (lockdown.isDeviceOwner()) add(BhChipSpec("0:white") { runTtyCommand("white") })
     }
 
     private fun handleMenuAction(count: Int, action: BhAction, onActivate: (Int) -> Unit): Boolean {
@@ -338,10 +607,8 @@ class MainActivity : ComponentActivity() {
             BhAction.MoveDown -> selectedIndex = (selectedIndex + 1) % count
             BhAction.Activate -> onActivate(selectedIndex.coerceIn(0, count - 1))
             BhAction.Back -> {
-                if (screen != Screen.Home) {
-                    saveDraftIfAny()
-                    navigateHome()
-                }
+                saveDraftIfAny()
+                navigateHome()
             }
             else -> return false
         }
@@ -351,201 +618,210 @@ class MainActivity : ComponentActivity() {
     private fun handlePhoneAction(action: BhAction): Boolean {
         when (action) {
             is BhAction.TypeChar -> {
+                phoneTab = PhoneTab.Keypad
                 if (dialNumber.length < MAX_NUMBER_LEN) {
                     dialNumber += action.char
                     phoneNote = ""
                 }
             }
-            BhAction.DeleteChar -> {
-                if (dialNumber.isNotEmpty()) {
-                    dialNumber = dialNumber.dropLast(1)
+            BhAction.DeleteChar -> if (dialNumber.isNotEmpty()) dialNumber = dialNumber.dropLast(1)
+            BhAction.NextTab, BhAction.PrevTab -> {
+                phoneTab = if (phoneTab == PhoneTab.Keypad) PhoneTab.Recent else PhoneTab.Keypad
+                if (phoneTab == PhoneTab.Recent) {
+                    recentCalls = callRepo.loadRecent()
+                    callRepo.markMissedSeen(recentCalls)
+                    missedCallsCount = callRepo.missedBadgeCount()
                 }
             }
-            BhAction.MoveUp -> {
-                if (dialNumber.isEmpty() && recentCalls.isNotEmpty()) {
-                    phoneSelectedIndex = (phoneSelectedIndex - 1 + recentCalls.size) % recentCalls.size
-                }
+            BhAction.MoveUp -> if (phoneTab == PhoneTab.Recent && recentCalls.isNotEmpty()) {
+                phoneSelectedIndex = (phoneSelectedIndex - 1 + recentCalls.size) % recentCalls.size
+            } else if (dialNumber.isEmpty() && recentCalls.isNotEmpty()) {
+                phoneTab = PhoneTab.Recent
             }
-            BhAction.MoveDown -> {
-                if (dialNumber.isEmpty() && recentCalls.isNotEmpty()) {
-                    phoneSelectedIndex = (phoneSelectedIndex + 1) % recentCalls.size
-                }
+            BhAction.MoveDown -> if (phoneTab == PhoneTab.Recent && recentCalls.isNotEmpty()) {
+                phoneSelectedIndex = (phoneSelectedIndex + 1) % recentCalls.size
+            } else if (dialNumber.isEmpty() && recentCalls.isNotEmpty()) {
+                phoneTab = PhoneTab.Recent
             }
             BhAction.Activate -> {
-                val target = dialNumber.ifEmpty { recentCalls.getOrNull(phoneSelectedIndex)?.number.orEmpty() }
-                if (target.isNotEmpty()) {
-                    placeCallFromUi(target)
+                val target = if (phoneTab == PhoneTab.Keypad) {
+                    dialNumber.ifEmpty { recentCalls.getOrNull(phoneSelectedIndex)?.number.orEmpty() }
                 } else {
-                    phoneNote = "TYPE A NUMBER"
+                    recentCalls.getOrNull(phoneSelectedIndex)?.number.orEmpty()
                 }
+                if (target.isNotEmpty()) placeCallFromUi(target) else phoneNote = "ENTER A NUMBER FIRST"
             }
-            BhAction.Back -> {
-                if (dialNumber.isNotEmpty()) {
+            BhAction.Back -> when {
+                phoneTab == PhoneTab.Keypad && dialNumber.isNotEmpty() -> {
                     dialNumber = ""
                     phoneNote = ""
-                } else {
-                    navigateHome()
                 }
+                phoneTab == PhoneTab.Recent -> phoneTab = PhoneTab.Keypad
+                else -> navigateHome()
             }
             else -> return false
         }
         return true
     }
 
-    private fun handleMessagesAction(action: BhAction): Boolean {
-        when (messagesMode) {
-            MessagesViewMode.List -> {
-                val filtered = filteredSmsThreads()
-                val totalRows = filtered.size + 1 // +1 for NEW MESSAGE
-                when (action) {
-                    is BhAction.TypeChar -> {
-                        messagesFilter += action.char
-                        messagesSelectedIndex = if (filteredSmsThreads().isNotEmpty()) 1 else 0
-                    }
-                    BhAction.DeleteChar -> {
-                        if (messagesFilter.isNotEmpty()) {
-                            messagesFilter = messagesFilter.dropLast(1)
-                            messagesSelectedIndex = 0
-                        }
-                    }
-                    BhAction.MoveUp -> {
-                        messagesSelectedIndex = (messagesSelectedIndex - 1 + totalRows) % totalRows
-                    }
-                    BhAction.MoveDown -> {
-                        messagesSelectedIndex = (messagesSelectedIndex + 1) % totalRows
-                    }
-                    BhAction.Activate -> {
-                        if (messagesSelectedIndex == 0) {
-                            openNewMessageTo()
-                        } else {
-                            val chosen = filtered.getOrNull(messagesSelectedIndex - 1)
-                            if (chosen != null) {
-                                openSmsThread(chosen.address, chosen.threadId, chosen.displayName)
-                            }
-                        }
-                    }
-                    BhAction.Back -> handleMessagesBack()
-                    else -> return false
-                }
+    private fun handleContactsAction(action: BhAction): Boolean {
+        val filtered = filteredDirectoryContacts()
+        when (action) {
+            is BhAction.TypeChar -> {
+                contactsFilter += action.char
+                contactsSelectedIndex = 0
             }
-
-            MessagesViewMode.To -> {
-                val filtered = filteredContacts()
-                when (action) {
-                    is BhAction.TypeChar -> {
-                        toInput += action.char
-                        toSelectedIndex = 0
-                        messagesNote = ""
-                    }
-                    BhAction.DeleteChar -> {
-                        if (toInput.isNotEmpty()) {
-                            toInput = toInput.dropLast(1)
-                            toSelectedIndex = 0
-                        }
-                    }
-                    BhAction.MoveUp -> {
-                        if (filtered.isNotEmpty()) {
-                            toSelectedIndex = (toSelectedIndex - 1 + filtered.size) % filtered.size
-                        }
-                    }
-                    BhAction.MoveDown -> {
-                        if (filtered.isNotEmpty()) {
-                            toSelectedIndex = (toSelectedIndex + 1) % filtered.size
-                        }
-                    }
-                    BhAction.Activate -> {
-                        val chosen = filtered.getOrNull(toSelectedIndex)?.number ?: toInput.trim()
-                        if (chosen.isNotEmpty()) {
-                            openSmsThreadForAddress(chosen)
-                        } else {
-                            messagesNote = "TYPE NUMBER OR PICK"
-                        }
-                    }
-                    BhAction.Back -> handleMessagesBack()
-                    else -> return false
-                }
+            BhAction.DeleteChar -> if (contactsFilter.isNotEmpty()) {
+                contactsFilter = contactsFilter.dropLast(1)
+                contactsSelectedIndex = 0
             }
-
-            MessagesViewMode.Thread -> {
-                when (action) {
-                    BhAction.MoveUp -> {
-                        if (activeThreadMessages.isNotEmpty()) {
-                            threadScrollOffset = (threadScrollOffset + 1)
-                                .coerceAtMost((activeThreadMessages.size - 1).coerceAtLeast(0))
-                        }
-                    }
-                    BhAction.MoveDown -> {
-                        if (threadScrollOffset > 0) threadScrollOffset--
-                    }
-                    BhAction.Activate -> openSmsCompose()
-                    BhAction.Back -> handleMessagesBack()
-                    else -> return false
-                }
+            BhAction.MoveUp -> if (filtered.isNotEmpty()) {
+                contactsSelectedIndex = (contactsSelectedIndex - 1 + filtered.size) % filtered.size
             }
-
-            MessagesViewMode.Compose -> {
-                when (action) {
-                    is BhAction.TypeChar -> {
-                        draftText += action.char
-                        messagesNote = ""
-                    }
-                    BhAction.NewLine -> {
-                        draftText += '\n'
-                    }
-                    BhAction.DeleteChar -> {
-                        if (draftText.isNotEmpty()) {
-                            draftText = draftText.dropLast(1)
-                        }
-                    }
-                    BhAction.Send -> sendCurrentDraft()
-                    BhAction.Back -> handleMessagesBack()
-                    else -> return false
-                }
+            BhAction.MoveDown -> if (filtered.isNotEmpty()) {
+                contactsSelectedIndex = (contactsSelectedIndex + 1) % filtered.size
             }
+            BhAction.Activate -> filtered.getOrNull(contactsSelectedIndex)?.let { placeCallFromUi(it.number) }
+            BhAction.NextTab -> openPhoneScreen()
+            BhAction.Back -> if (contactsFilter.isNotEmpty()) {
+                contactsFilter = ""
+                contactsSelectedIndex = 0
+            } else {
+                navigateHome()
+            }
+            else -> return false
         }
         return true
+    }
+
+    private fun handleMessagesAction(action: BhAction): Boolean = when (messagesMode) {
+        MessagesViewMode.List -> {
+            val filtered = filteredSmsThreads()
+            when (action) {
+                is BhAction.TypeChar -> {
+                    messagesFilter += action.char
+                    messagesSelectedIndex = 0
+                }
+                BhAction.DeleteChar -> if (messagesFilter.isNotEmpty()) {
+                    messagesFilter = messagesFilter.dropLast(1)
+                    messagesSelectedIndex = 0
+                }
+                BhAction.MoveUp -> if (filtered.isNotEmpty()) {
+                    messagesSelectedIndex = (messagesSelectedIndex - 1 + filtered.size) % filtered.size
+                }
+                BhAction.MoveDown -> if (filtered.isNotEmpty()) {
+                    messagesSelectedIndex = (messagesSelectedIndex + 1) % filtered.size
+                }
+                BhAction.Activate -> {
+                    val row = filtered.getOrNull(messagesSelectedIndex)
+                    if (row != null) openSmsThread(row.address, row.threadId, row.displayName) else openNewMessageTo()
+                }
+                BhAction.NextTab -> openNewMessageTo()
+                BhAction.Back -> if (messagesFilter.isNotEmpty()) {
+                    messagesFilter = ""
+                    messagesSelectedIndex = 0
+                } else {
+                    navigateHome()
+                }
+                else -> false
+            }
+            true
+        }
+        MessagesViewMode.To -> {
+            val filtered = filteredToContacts()
+            when (action) {
+                is BhAction.TypeChar -> {
+                    toInput += action.char
+                    toSelectedIndex = 0
+                    messagesNote = ""
+                }
+                BhAction.DeleteChar -> if (toInput.isNotEmpty()) {
+                    toInput = toInput.dropLast(1)
+                    toSelectedIndex = 0
+                }
+                BhAction.MoveUp -> if (filtered.isNotEmpty()) {
+                    toSelectedIndex = (toSelectedIndex - 1 + filtered.size) % filtered.size
+                }
+                BhAction.MoveDown -> if (filtered.isNotEmpty()) {
+                    toSelectedIndex = (toSelectedIndex + 1) % filtered.size
+                }
+                BhAction.Activate -> {
+                    val chosen = filtered.getOrNull(toSelectedIndex)?.number ?: toInput.trim()
+                    if (chosen.isNotEmpty()) openSmsThreadForAddress(chosen) else messagesNote = "ENTER A NUMBER OR PICK A CONTACT"
+                }
+                BhAction.Back -> handleMessagesBack()
+                else -> false
+            }
+            true
+        }
+        MessagesViewMode.Thread -> {
+            when (action) {
+                BhAction.MoveUp -> {
+                    val maxOffset = (activeThreadMessages.size - 1).coerceAtLeast(0)
+                    threadScrollOffset = (threadScrollOffset + 1).coerceAtMost(maxOffset)
+                }
+                BhAction.MoveDown -> threadScrollOffset = (threadScrollOffset - 1).coerceAtLeast(0)
+                BhAction.Activate -> openSmsCompose()
+                BhAction.Back -> handleMessagesBack()
+                else -> false
+            }
+            true
+        }
+        MessagesViewMode.Compose -> {
+            when (action) {
+                is BhAction.TypeChar -> {
+                    draftText += action.char
+                    messagesNote = ""
+                }
+                BhAction.NewLine -> {
+                    draftText += "\n"
+                    messagesNote = ""
+                }
+                BhAction.DeleteChar -> if (draftText.isNotEmpty()) draftText = draftText.dropLast(1)
+                BhAction.Send -> sendCurrentDraft()
+                BhAction.Back -> handleMessagesBack()
+                else -> false
+            }
+            true
+        }
     }
 
     private fun handleMessagesBack() {
         when (messagesMode) {
             MessagesViewMode.Compose -> {
                 saveDraftIfAny()
-                messagesNote = ""
                 messagesMode = MessagesViewMode.Thread
-                activeThreadMessages = smsRepo.loadMessages(activeSmsAddress, activeSmsThreadId)
+                messagesNote = if (draftText.isNotBlank()) "DRAFT SAVED" else ""
             }
             MessagesViewMode.Thread, MessagesViewMode.To -> {
-                messagesNote = ""
-                messagesMode = MessagesViewMode.List
                 smsThreads = smsRepo.loadThreads()
-                messagesSelectedIndex = messagesSelectedIndex.coerceIn(0, smsThreads.size)
+                messagesMode = MessagesViewMode.List
+                messagesNote = ""
             }
-            MessagesViewMode.List -> {
-                if (messagesFilter.isNotEmpty()) {
-                    messagesFilter = ""
-                    messagesSelectedIndex = 0
-                } else {
-                    navigateHome()
-                }
-            }
+            MessagesViewMode.List -> navigateHome()
         }
     }
 
     private fun openPhoneScreen() {
         dialNumber = ""
         phoneNote = ""
+        phoneTab = PhoneTab.Keypad
         recentCalls = callRepo.loadRecent()
-        callRepo.markMissedSeen(recentCalls)
-        missedCallsCount = 0
+        totalRecentCallsCount = recentCalls.size
         phoneSelectedIndex = 0
         screen = Screen.Phone
     }
 
+    private fun openContactsScreen() {
+        contactsFilter = ""
+        contactsSelectedIndex = 0
+        cachedContacts = contacts.listAll()
+        screen = Screen.Contacts
+    }
+
     private fun placeCallFromUi(number: String) {
-        val error = callRepo.placeCall(number)
-        if (error != null) {
-            phoneNote = error
-        } else {
+        val err = callRepo.placeCall(number)
+        if (err != null) phoneNote = err else {
             dialNumber = ""
             phoneNote = ""
         }
@@ -556,6 +832,7 @@ class MainActivity : ComponentActivity() {
         messagesNote = ""
         messagesMode = MessagesViewMode.List
         smsThreads = smsRepo.loadThreads()
+        totalSmsThreadsCount = smsThreads.size
         messagesSelectedIndex = 0
         screen = Screen.Messages
     }
@@ -563,7 +840,7 @@ class MainActivity : ComponentActivity() {
     private fun openNewMessageTo() {
         toInput = ""
         messagesNote = ""
-        contactList = contacts.listAll()
+        cachedContacts = contacts.listAll()
         toSelectedIndex = 0
         messagesMode = MessagesViewMode.To
     }
@@ -605,84 +882,47 @@ class MainActivity : ComponentActivity() {
         smsThreads = smsRepo.loadThreads()
     }
 
-    private fun filteredSmsThreads(): List<SmsThreadSummary> =
-        if (messagesFilter.isBlank()) {
-            smsThreads
-        } else {
-            smsThreads.filter {
-                it.displayName.contains(messagesFilter, ignoreCase = true) ||
-                    it.address.contains(messagesFilter, ignoreCase = true) ||
-                    it.preview.contains(messagesFilter, ignoreCase = true)
-            }
+    private fun findContactMatchForDial(digits: String): String {
+        val clean = digits.filter { it.isDigit() || it == '+' }
+        if (clean.length < 3) return ""
+        val match = cachedContacts.firstOrNull {
+            it.number.filter { c -> c.isDigit() || c == '+' }.contains(clean)
+        } ?: return ""
+        return "${match.name} · ${match.number}"
+    }
+
+    private fun filteredDirectoryContacts(): List<ContactEntry> =
+        if (contactsFilter.isBlank()) cachedContacts else cachedContacts.filter {
+            it.name.contains(contactsFilter, ignoreCase = true) || it.number.contains(contactsFilter, ignoreCase = true)
         }
 
-    private fun filteredContacts(): List<ContactEntry> =
-        if (toInput.isBlank()) {
-            contactList
-        } else {
-            contactList.filter {
-                it.name.contains(toInput, ignoreCase = true) ||
-                    it.number.contains(toInput, ignoreCase = true)
-            }
+    private fun filteredSmsThreads(): List<SmsThreadSummary> =
+        if (messagesFilter.isBlank()) smsThreads else smsThreads.filter {
+            it.displayName.contains(messagesFilter, ignoreCase = true) ||
+                it.address.contains(messagesFilter, ignoreCase = true) ||
+                it.preview.contains(messagesFilter, ignoreCase = true)
+        }
+
+    private fun filteredToContacts(): List<ContactEntry> =
+        if (toInput.isBlank()) cachedContacts else cachedContacts.filter {
+            it.name.contains(toInput, ignoreCase = true) || it.number.contains(toInput, ignoreCase = true)
         }
 
     private fun refreshLiveState() {
         status = phoneStatus.read()
+        permReport = lockdown.permissionReport()
+        val recent = callRepo.loadRecent(30)
+        recentCalls = recent
+        totalRecentCallsCount = recent.size
         missedCallsCount = callRepo.missedBadgeCount()
-        unreadSmsCount = smsRepo.unreadTotal()
-        when (screen) {
-            Screen.Phone -> recentCalls = callRepo.loadRecent()
-            Screen.Messages -> {
-                if (messagesMode == MessagesViewMode.List) {
-                    smsThreads = smsRepo.loadThreads()
-                } else if (messagesMode == MessagesViewMode.Thread && activeSmsAddress.isNotEmpty()) {
-                    activeThreadMessages = smsRepo.loadMessages(activeSmsAddress, activeSmsThreadId)
-                }
-            }
-            else -> Unit
-        }
-    }
+        val threads = smsRepo.loadThreads(40)
+        smsThreads = threads
+        totalSmsThreadsCount = threads.size
+        unreadSmsCount = threads.sumOf { it.unreadCount }
+        cachedContacts = contacts.listAll()
 
-    private fun buildHomeRows(): List<HomeRowItem> = buildList {
-        add(
-            HomeRowItem(
-                id = "phone",
-                label = "PHONE",
-                badge = if (missedCallsCount > 0) "$missedCallsCount MISSED" else "",
-                danger = missedCallsCount > 0,
-                onOpen = { openPhoneScreen() },
-            )
-        )
-        add(
-            HomeRowItem(
-                id = "messages",
-                label = "MESSAGES",
-                badge = if (unreadSmsCount > 0) "$unreadSmsCount NEW" else "",
-                badgeHighlight = unreadSmsCount > 0,
-                onOpen = { openMessagesScreen() },
-            )
-        )
-        apps.camera?.let { pkg ->
-            add(HomeRowItem(id = "camera", label = "CAMERA", onOpen = { apps.open(pkg) }))
-        }
-        add(
-            HomeRowItem(
-                id = "settings",
-                label = "SETTINGS",
-                onOpen = {
-                    screen = Screen.Settings
-                    selectedIndex = 0
-                },
-            )
-        )
-        if (lockdown.isDeviceOwner()) {
-            add(
-                HomeRowItem(
-                    id = "hand_white",
-                    label = "HAND WHITE",
-                    onOpen = { lockdown.lockNow() },
-                )
-            )
+        if (screen == Screen.Messages && messagesMode == MessagesViewMode.Thread && activeSmsAddress.isNotEmpty()) {
+            activeThreadMessages = smsRepo.loadMessages(activeSmsAddress, activeSmsThreadId)
         }
     }
 
@@ -690,17 +930,110 @@ class MainActivity : ComponentActivity() {
         add(
             SettingsRowItem(
                 id = "theme",
-                label = "COLOUR MODE",
-                meta = if (darkMode) "DARK" else "DAY",
-                onActivate = { toggleDarkMode() },
+                section = "DISPLAY",
+                title = "Background Contrast",
+                subtitle = if (darkMode) "Pure black AMOLED canvas" else "CRT dark charcoal canvas",
+                valueText = if (darkMode) "BLACK" else "CRT",
+                onActivate = {
+                    toggleDarkMode()
+                    settingsNote = "CONTRAST: ${if (darkMode) "PURE BLACK" else "CRT CHARCOAL"}"
+                },
             )
         )
+        add(
+            SettingsRowItem(
+                id = "density",
+                section = "DISPLAY",
+                title = "Text Density",
+                subtitle = "Monospace font scale across all TTY views",
+                valueText = textDensity.name.uppercase(),
+                onActivate = {
+                    toggleTextDensity()
+                    settingsNote = "DENSITY: ${textDensity.name.uppercase()}"
+                },
+            )
+        )
+        add(
+            SettingsRowItem(
+                id = "lockdown",
+                section = "SYSTEM & SECURITY",
+                title = "Lockdown Posture",
+                subtitle = "Device Owner & Lock Task enforcement",
+                valueText = "${if (lockdown.isDeviceOwner()) "DO:ON" else "DO:OFF"} · ${if (lockdown.isInLockTask()) "LK" else "UN"}",
+                highlight = lockdown.isDeviceOwner() && lockdown.isInLockTask(),
+                onActivate = {
+                    refreshLiveState()
+                    settingsNote = "POSTURE REFRESHED"
+                },
+            )
+        )
+        add(
+            SettingsRowItem(
+                id = "perms",
+                section = "SYSTEM & SECURITY",
+                title = "Runtime Permissions",
+                subtitle = if (permReport.missing.isEmpty()) {
+                    "Phone, Call Log, SMS, Contacts bound"
+                } else {
+                    "Missing: ${permReport.missing.joinToString()}"
+                },
+                valueText = "${permReport.granted}/${permReport.total}",
+                danger = permReport.missing.isNotEmpty(),
+                onActivate = {
+                    lockdown.grantOwnPermissions()
+                    refreshLiveState()
+                    settingsNote = if (permReport.missing.isEmpty()) {
+                        "ALL ${permReport.total} PERMISSIONS VERIFIED"
+                    } else {
+                        "STILL MISSING: ${permReport.missing.joinToString()}"
+                    }
+                },
+            )
+        )
+        add(
+            SettingsRowItem(
+                id = "radio",
+                section = "SYSTEM & SECURITY",
+                title = "Radio & Traffic",
+                subtitle = "${status.signalLabel} (${status.signalBars}/4 bars) · ${if (status.dataActive) "DATA ON" else "DATA OFF"}",
+                valueText = status.netTrafficLabel,
+                onActivate = {
+                    refreshLiveState()
+                    settingsNote = "RADIO TELEMETRY REFRESHED"
+                },
+            )
+        )
+        add(
+            SettingsRowItem(
+                id = "power",
+                section = "SYSTEM & SECURITY",
+                title = "Clock & Power",
+                subtitle = "${status.dateText} ${status.timeText} · ${if (status.isCharging) "CHARGING" else "ON BATTERY"}",
+                valueText = "${status.batteryPercent}%",
+                danger = status.batteryPercent in 0..15 && !status.isCharging,
+                onActivate = { refreshLiveState() },
+            )
+        )
+        if (lockdown.isDeviceOwner()) {
+            add(
+                SettingsRowItem(
+                    id = "hand_white",
+                    section = "ACTIONS",
+                    title = "HAND WHITE",
+                    subtitle = "Lock screen immediately via hardware keyguard",
+                    valueText = "LOCK",
+                    onActivate = { lockdown.lockNow() },
+                )
+            )
+        }
         if (isDebuggable && lockdown.isDeviceOwner()) {
             add(
                 SettingsRowItem(
                     id = "exit_lockdown",
-                    label = "EXIT TO ANDROID",
-                    meta = "DEBUG",
+                    section = "ACTIONS",
+                    title = "EXIT TO ANDROID",
+                    subtitle = "Disarm lockdown cleanly (debug build)",
+                    valueText = "DEBUG",
                     danger = true,
                     onActivate = { exitAndClear() },
                 )
@@ -710,9 +1043,14 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleDarkMode() {
         darkMode = !darkMode
+        getSharedPreferences("bh_ui_prefs", MODE_PRIVATE).edit().putBoolean(KEY_DARK_MODE, darkMode).apply()
+    }
+
+    private fun toggleTextDensity() {
+        textDensity = if (textDensity == BhTextDensity.Compact) BhTextDensity.Comfort else BhTextDensity.Compact
         getSharedPreferences("bh_ui_prefs", MODE_PRIVATE)
             .edit()
-            .putBoolean(KEY_DARK_MODE, darkMode)
+            .putBoolean(KEY_COMFORT_DENSITY, textDensity == BhTextDensity.Comfort)
             .apply()
     }
 
@@ -731,8 +1069,7 @@ class MainActivity : ComponentActivity() {
     private fun hideSystemBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 
@@ -750,6 +1087,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val KEY_DARK_MODE = "dark_mode"
+        private const val KEY_COMFORT_DENSITY = "comfort_density"
         private const val MAX_NUMBER_LEN = 24
+        private const val MAX_CMD_LEN = 80
     }
 }

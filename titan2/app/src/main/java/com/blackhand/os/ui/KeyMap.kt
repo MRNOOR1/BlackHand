@@ -6,6 +6,7 @@ import android.view.KeyEvent
  * The ONLY file that interprets keys. Screens consume [BhAction], never raw Android key codes.
  */
 enum class BhInputMode {
+    Shell,
     Menu,
     Dialer,
     FilterList,
@@ -15,6 +16,9 @@ enum class BhInputMode {
 sealed interface BhKey {
     data object Up : BhKey
     data object Down : BhKey
+    data object Left : BhKey
+    data object Right : BhKey
+    data object Tab : BhKey
     data object Enter : BhKey
     data object AltEnter : BhKey
     data object Back : BhKey
@@ -25,6 +29,9 @@ sealed interface BhKey {
 sealed interface BhAction {
     data object MoveUp : BhAction
     data object MoveDown : BhAction
+    data object PrevTab : BhAction
+    data object NextTab : BhAction
+    data object Autocomplete : BhAction
     data object Activate : BhAction
     data object Back : BhAction
     data object DeleteChar : BhAction
@@ -35,9 +42,22 @@ sealed interface BhAction {
 
 object KeyMap {
     fun map(mode: BhInputMode, key: BhKey): BhAction? = when (mode) {
+        BhInputMode.Shell -> when (key) {
+            BhKey.Up -> BhAction.MoveUp
+            BhKey.Down -> BhAction.MoveDown
+            BhKey.Tab -> BhAction.Autocomplete
+            BhKey.Enter, BhKey.AltEnter -> BhAction.Activate
+            BhKey.Back -> BhAction.Back
+            BhKey.Backspace -> BhAction.DeleteChar
+            is BhKey.CharKey -> BhAction.TypeChar(key.char)
+            BhKey.Left, BhKey.Right -> null
+        }
+
         BhInputMode.Menu -> when (key) {
             BhKey.Up -> BhAction.MoveUp
             BhKey.Down -> BhAction.MoveDown
+            BhKey.Left -> BhAction.PrevTab
+            BhKey.Right, BhKey.Tab -> BhAction.NextTab
             BhKey.Enter, BhKey.AltEnter -> BhAction.Activate
             BhKey.Back, BhKey.Backspace -> BhAction.Back
             is BhKey.CharKey -> when (key.char.lowercaseChar()) {
@@ -50,6 +70,8 @@ object KeyMap {
         BhInputMode.Dialer -> when (key) {
             BhKey.Up -> BhAction.MoveUp
             BhKey.Down -> BhAction.MoveDown
+            BhKey.Left -> BhAction.PrevTab
+            BhKey.Right, BhKey.Tab -> BhAction.NextTab
             BhKey.Enter, BhKey.AltEnter -> BhAction.Activate
             BhKey.Back -> BhAction.Back
             BhKey.Backspace -> BhAction.DeleteChar
@@ -65,10 +87,12 @@ object KeyMap {
         BhInputMode.FilterList -> when (key) {
             BhKey.Up -> BhAction.MoveUp
             BhKey.Down -> BhAction.MoveDown
+            BhKey.Tab -> BhAction.NextTab
             BhKey.Enter, BhKey.AltEnter -> BhAction.Activate
             BhKey.Back -> BhAction.Back
             BhKey.Backspace -> BhAction.DeleteChar
             is BhKey.CharKey -> BhAction.TypeChar(key.char)
+            BhKey.Left, BhKey.Right -> null
         }
 
         BhInputMode.TextBox -> when (key) {
@@ -79,6 +103,7 @@ object KeyMap {
             BhKey.Back -> BhAction.Back
             BhKey.Backspace -> BhAction.DeleteChar
             is BhKey.CharKey -> BhAction.TypeChar(key.char)
+            BhKey.Left, BhKey.Right, BhKey.Tab -> null
         }
     }
 
@@ -88,6 +113,9 @@ object KeyMap {
         return when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> BhKey.Up
             KeyEvent.KEYCODE_DPAD_DOWN -> BhKey.Down
+            KeyEvent.KEYCODE_DPAD_LEFT -> BhKey.Left
+            KeyEvent.KEYCODE_DPAD_RIGHT -> BhKey.Right
+            KeyEvent.KEYCODE_TAB -> BhKey.Tab
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (event.isAltPressed) BhKey.AltEnter else BhKey.Enter
             }

@@ -8,9 +8,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import com.blackhand.os.BlackHandAdminReceiver
 import com.blackhand.os.MainActivity
 import com.blackhand.os.phone.PhoneApps
+
+data class PermissionReport(
+    val granted: Int,
+    val total: Int,
+    val missing: List<String>,
+)
 
 class LockdownManager(private val context: Context) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
@@ -30,6 +38,26 @@ class LockdownManager(private val context: Context) {
     fun isInLockTask(): Boolean {
         val am = context.getSystemService(ActivityManager::class.java)
         return am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_LOCKED
+    }
+
+    fun permissionReport(): PermissionReport {
+        val required = listOf(
+            Manifest.permission.READ_PHONE_STATE to "PHONE_STATE",
+            Manifest.permission.CALL_PHONE to "CALL",
+            Manifest.permission.READ_CALL_LOG to "CALL_LOG",
+            Manifest.permission.READ_CONTACTS to "CONTACTS",
+            Manifest.permission.READ_SMS to "READ_SMS",
+            Manifest.permission.SEND_SMS to "SEND_SMS",
+        )
+        val missing = required.mapNotNull { (perm, label) ->
+            val ok = ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+            if (ok) null else label
+        }
+        return PermissionReport(
+            granted = required.size - missing.size,
+            total = required.size,
+            missing = missing,
+        )
     }
 
     /** Grant BlackHand's own runtime permissions silently as Device Owner (no pop-ups). */

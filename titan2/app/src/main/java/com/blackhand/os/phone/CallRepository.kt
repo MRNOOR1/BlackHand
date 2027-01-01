@@ -10,11 +10,27 @@ import android.os.Bundle
 import android.provider.CallLog
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+enum class CallDirection {
+    Incoming,
+    Outgoing,
+    Missed,
+    Rejected,
+    Blocked,
+}
 
 data class RecentCall(
     val id: String,
     val number: String,
     val displayName: String,
+    val direction: CallDirection,
+    val durationLabel: String,
+    val timeLabel: String,
     val detail: String,
     val missed: Boolean,
     val timestampMs: Long,
@@ -26,6 +42,8 @@ class CallRepository(
     private val contacts: ContactsLookup,
 ) {
     private val prefs = context.getSharedPreferences("bh_phone_seen", Context.MODE_PRIVATE)
+    private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+    private val dayFmt = DateTimeFormatter.ofPattern("dd MMM", Locale.US)
 
     fun hasLogPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
@@ -39,6 +57,7 @@ class CallRepository(
         if (!hasLogPermission()) return emptyList()
         val results = mutableListOf<RecentCall>()
         val nameCache = HashMap<String, String>()
+        val today = LocalDate.now()
         try {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
@@ -73,20 +92,36 @@ class CallRepository(
                     val durSec = if (durCol >= 0) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
                     val ts = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
 
-                    val missed = type == CallLog.Calls.MISSED_TYPE
-                    val detail = when (type) {
-                        CallLog.Calls.MISSED_TYPE -> "MISSED"
-                        CallLog.Calls.REJECTED_TYPE -> "REJECTED"
-                        CallLog.Calls.BLOCKED_TYPE -> "BLOCKED"
-                        CallLog.Calls.OUTGOING_TYPE -> "OUT ${formatDur(durSec)}"
-                        CallLog.Calls.INCOMING_TYPE -> "IN ${formatDur(durSec)}"
-                        else -> formatDur(durSec)
+                    val direction = when (type) {
+                        CallLog.Calls.MISSED_TYPE -> CallDirection.Missed
+                        CallLog.Calls.REJECTED_TYPE -> CallDirection.Rejected
+                        CallLog.Calls.BLOCKED_TYPE -> CallDirection.Blocked
+                        CallLog.Calls.OUTGOING_TYPE -> CallDirection.Outgoing
+                        else -> CallDirection.Incoming
+                    }
+                    val missed = direction == CallDirection.Missed
+                    val durStr = if (durSec > 0) formatDur(durSec) else "0:00"
+                    val detail = when (direction) {
+                        CallDirection.Missed -> "MISSED"
+                        CallDirection.Rejected -> "REJECTED"
+                        CallDirection.Blocked -> "BLOCKED"
+                        CallDirection.Outgoing -> "OUT $durStr"
+                        CallDirection.Incoming -> "IN $durStr"
+                    }
+                    val dt = Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault())
+                    val timeLabel = if (dt.toLocalDate() == today) {
+                        dt.format(timeFmt)
+                    } else {
+                        dt.format(dayFmt).uppercase(Locale.US)
                     }
                     results.add(
                         RecentCall(
                             id = id,
                             number = num,
                             displayName = resolvedName,
+                            direction = direction,
+                            durationLabel = durStr,
+                            timeLabel = timeLabel,
                             detail = detail,
                             missed = missed,
                             timestampMs = ts,
