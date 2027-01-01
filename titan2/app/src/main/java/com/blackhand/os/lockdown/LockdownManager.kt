@@ -1,5 +1,6 @@
-package com.blackhand.os
+package com.blackhand.os.lockdown
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
@@ -7,6 +8,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import com.blackhand.os.BlackHandAdminReceiver
+import com.blackhand.os.MainActivity
+import com.blackhand.os.phone.PhoneApps
 
 class LockdownManager(private val context: Context) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
@@ -28,9 +32,32 @@ class LockdownManager(private val context: Context) {
         return am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_LOCKED
     }
 
-    /** Call from Activity.onResume() once the window is in the foreground. */
+    /** Grant BlackHand's own runtime permissions silently as Device Owner (no pop-ups). */
+    fun grantOwnPermissions() {
+        if (!isDeviceOwner()) return
+        val permissions = arrayOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.READ_SMS,
+            Manifest.permission.SEND_SMS,
+        )
+        permissions.forEach { perm ->
+            dpm.setPermissionGrantState(
+                admin,
+                context.packageName,
+                perm,
+                DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+            )
+        }
+    }
+
+    /** Engage Device Owner Lock Task policy. Call from Activity.onResume(). */
     fun engage(activity: Activity) {
         if (!armed || !isDeviceOwner()) return
+
+        grantOwnPermissions()
 
         val homeFilter = IntentFilter(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
@@ -66,6 +93,13 @@ class LockdownManager(private val context: Context) {
         if (!isInLockTask()) {
             activity.startLockTask()
         }
+    }
+
+    /** Lock immediately to Android's hardware lock screen (HAND WHITE). */
+    fun lockNow(): Boolean {
+        if (!isDeviceOwner()) return false
+        dpm.lockNow()
+        return true
     }
 
     /** Clean reversible exit: disarms first so the next launch stays unlocked. */
