@@ -126,7 +126,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
         statusText = text
-        setContentView(text)
+        val apps = PhoneApps(this)
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#050504"))
+            addView(text)
+            addView(row("PHONE (P)") { apps.open(apps.dialer) })
+            addView(row("MESSAGES (M)") { apps.open(apps.messages) })
+            addView(row("CAMERA (C)") { apps.open(apps.camera) })
+        })
+    }
+
+    private fun row(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { onClick() }
     }
 
     private fun hideSystemBars() {
@@ -161,6 +175,15 @@ class MainActivity : AppCompatActivity() {
             ) {
                 exitAndClear()
                 return true
+            }
+
+            if (event.repeatCount == 0) {
+                val apps = PhoneApps(this)
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_P -> { apps.open(apps.dialer); return true }
+                    KeyEvent.KEYCODE_M -> { apps.open(apps.messages); return true }
+                    KeyEvent.KEYCODE_C -> { apps.open(apps.camera); return true }
+                }
             }
 
             statusText?.text = "$statusHeader\nkeyCode ${event.keyCode}\nscanCode ${event.scanCode}"
