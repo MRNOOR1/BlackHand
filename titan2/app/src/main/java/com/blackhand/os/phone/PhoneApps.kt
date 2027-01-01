@@ -1,4 +1,4 @@
-package com.blackhand.os
+package com.blackhand.os.phone
 
 import android.content.Context
 import android.content.Intent
@@ -11,8 +11,10 @@ import android.widget.Toast
 class PhoneApps(private val context: Context) {
     val dialer: String?
         get() = context.getSystemService(TelecomManager::class.java).systemDialerPackage
+
     val messages: String?
         get() = Telephony.Sms.getDefaultSmsPackage(context)
+
     val camera: String?
         get() = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
             .resolveActivity(context.packageManager)?.packageName

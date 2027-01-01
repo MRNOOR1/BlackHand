@@ -1,12 +1,10 @@
-package com.blackhand.os
+package com.blackhand.os.lockdown
 
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 
 class BootGuard(context: Context) {
-    // Device Encrypted (DE) storage: readable immediately on boot even before
-    // credential-encrypted user storage unlocks.
     private val prefs = context
         .createDeviceProtectedStorageContext()
         .getSharedPreferences("bh_boot_guard", Context.MODE_PRIVATE)
@@ -27,8 +25,6 @@ class BootGuard(context: Context) {
         val newCount = if (withinWindow) count + 1 else 1
         val newStart = if (withinWindow) windowStart else now
 
-        // Use commit() (synchronous), NOT apply() — if the app crashes 50ms later,
-        // an async apply() may never hit disk and the breaker won't trip.
         prefs.edit()
             .putInt(KEY_COUNT, newCount)
             .putLong(KEY_WINDOW_START, newStart)
@@ -36,7 +32,6 @@ class BootGuard(context: Context) {
 
         if (newCount >= MAX_ATTEMPTS) return true
 
-        // If the app stays alive for 10s, startup succeeded -> reset the counter.
         handler.removeCallbacks(resetRunnable)
         handler.postDelayed(resetRunnable, STABLE_MS)
         return false
