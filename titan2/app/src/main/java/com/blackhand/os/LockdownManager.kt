@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.telecom.TelecomManager
 
 class LockdownManager(private val context: Context) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
@@ -43,19 +42,25 @@ class LockdownManager(private val context: Context) {
             ComponentName(context, MainActivity::class.java)
         )
 
-        val telecom = context.getSystemService(TelecomManager::class.java)
-        val allowed = buildSet {
-            add(context.packageName)
-            add("com.android.phone")
-            add("com.android.server.telecom")
-            telecom?.systemDialerPackage?.let { add(it) }
-        }.toTypedArray()
-        dpm.setLockTaskPackages(admin, allowed)
+        val apps = PhoneApps(context)
+        dpm.setLockTaskPackages(
+            admin,
+            setOfNotNull(
+                context.packageName,
+                "com.android.phone",
+                "com.android.server.telecom",
+                apps.dialer, // never remove: Android uses it for 000
+                apps.messages,
+                apps.camera,
+            ).toTypedArray()
+        )
 
         dpm.setLockTaskFeatures(
             admin,
             DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or
-                DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD
+                DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD or
+                DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
+                DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
         )
 
         if (!isInLockTask()) {
