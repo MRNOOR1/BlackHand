@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -84,14 +83,18 @@ fun MessagesScreen(
     onSendDraft: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val design = BhTheme.design
     val colors = BhTheme.colors
     val typo = BhTheme.typography
+    val cardShape = RoundedCornerShape(
+        when (design) {
+            BhDesignTheme.Classic, BhDesignTheme.Monolith -> 2.dp
+            BhDesignTheme.Tty -> 5.dp
+            BhDesignTheme.Atelier -> 8.dp
+        },
+    )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
+    BhScreenScaffold {
         BhStatusStrip(state = status)
 
         when (mode) {
@@ -247,12 +250,12 @@ fun MessagesScreen(
                                             start = if (msg.mine) 20.dp else 0.dp,
                                             end = if (msg.mine) 0.dp else 16.dp,
                                         )
-                                        .clip(RoundedCornerShape(5.dp))
+                                        .clip(cardShape)
                                         .background(if (msg.mine) colors.bar else colors.background)
                                         .border(
                                             1.dp,
                                             if (msg.mine) colors.accent else colors.line,
-                                            RoundedCornerShape(5.dp),
+                                            cardShape,
                                         )
                                         .padding(horizontal = 8.dp, vertical = 5.dp),
                                 ) {
@@ -416,6 +419,7 @@ fun MessagesScreen(
                 }
                 val segCap = if (segments <= 1) 160 else segments * 153
                 val lastIncoming = threadMessages.lastOrNull { !it.mine } ?: threadMessages.lastOrNull()
+                val promptPrefix = if (design == BhDesignTheme.Tty) "bh@sms:~$ " else "> "
 
                 BhHeader(
                     title = "TO: ${activeTitle.ifEmpty { activeAddress }}",
@@ -430,8 +434,8 @@ fun MessagesScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .border(1.dp, colors.line, RoundedCornerShape(4.dp))
+                            .clip(cardShape)
+                            .border(1.dp, colors.line, cardShape)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     ) {
                         BasicText(
@@ -448,16 +452,16 @@ fun MessagesScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(colors.bar)
-                        .border(1.dp, colors.accent, RoundedCornerShape(5.dp))
+                        .clip(cardShape)
+                        .background(if (design == BhDesignTheme.Atelier) colors.surface else colors.bar)
+                        .border(1.dp, colors.accent, cardShape)
                         .padding(10.dp),
                 ) {
                     BasicText(
                         text = if (draftText.isEmpty()) {
-                            "bh@sms:~$ █"
+                            "${promptPrefix}█"
                         } else {
-                            "bh@sms:~$ ${draftText}█"
+                            "${promptPrefix}${draftText}█"
                         },
                         style = typo.log.copy(color = colors.mainText),
                         modifier = Modifier.fillMaxWidth(),

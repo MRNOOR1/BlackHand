@@ -76,7 +76,7 @@ use for dedicated work phones. What you see and use is BlackHand.
 |---|---|
 | Lock Android down instead of replacing it | Calls, charging and power management keep working, and there's far less risk of breaking the phone |
 | Leave the bootloader locked | The phone's own security stays intact, and nothing has to be flashed |
-| Keep one C core for both devices | Screens, theme, PIN, contacts, messages and history stay the same code, about 7,000 of 11,000 lines |
+| Build the Titan UI in Kotlin & Jetpack Compose | Carry over the look, layouts and ideas from the CM4, not the C code; let Android handle the lock screen, contacts, telecom and message stores |
 | Let Android run the modem, audio and battery | My board struggled with these, and the phone already does them safely |
 | Keep the built-in dialer for emergency calls | Android always sends emergency calls through it, so BlackHand must never block it |
 
@@ -84,16 +84,18 @@ The trade-off is control. On the CM4 I control every layer. On the Titan,
 the layers below BlackHand belong to Android and Unihertz.
 
 ## Roadmap
-The CM4 version is the base. The Titan version is planned, and none of it is in this
-repo yet.
+The CM4 version is the base, and the Titan 2 Elite version lives in `titan2/`.
 
-1. **Shared core.** Separate the screens, storage and phone logic from the CM4 code,
-   and run them in the Android emulator.
-2. **Home screen.** Run BlackHand on the Titan as its home screen, adapted to the full
-   keyboard.
-3. **Calls and messages.** Make BlackHand the phone and SMS app.
-4. **Daily use.** Use it as my own phone and fix what breaks.
-5. **Lockdown.** Give BlackHand control of the device, so it's the only system you use.
+1. **Lockdown first (Tiers 0–2).** Lock the device to BlackHand as Device Owner and
+   open the phone's own dialer, messages and camera so it's usable early.
+2. **Terminal UI & settings (Tiers 3–4).** Replace the bare screen with a simple
+   Jetpack Compose terminal UI, BlackHand Settings and HAND WHITE.
+3. **Contacts, notes, calls and texts (Tiers 5–6).** Bring contacts, notes, calls
+   and SMS into BlackHand on top of Android's own stores and telecom APIs.
+4. **Real hardware & daily lock (Tiers 7–8).** Move onto the Titan 2 Elite, allow
+   only approved apps, keep them updated and close out the lockdown.
+5. **UI rebuild (Tier 9).** Rebuild the `ui/` layer properly once everything
+   underneath is solid.
 
 
 ## Tiers

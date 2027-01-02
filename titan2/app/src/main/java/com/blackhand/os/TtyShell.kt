@@ -6,13 +6,18 @@ import com.blackhand.os.phone.ContactEntry
 import com.blackhand.os.phone.RecentCall
 import com.blackhand.os.phone.SmsThreadSummary
 import com.blackhand.os.phone.StatusSnapshot
+import com.blackhand.os.ui.BhDesignTheme
 import com.blackhand.os.ui.BhTextDensity
+import com.blackhand.os.ui.BhTtyPhosphor
 import com.blackhand.os.ui.TtyLineStyle
 
 interface TtyShellHost {
     val status: StatusSnapshot
     val permReport: PermissionReport
+    val designTheme: BhDesignTheme
+    val ttyPhosphor: BhTtyPhosphor
     val darkMode: Boolean
+    val veilMode: Boolean
     val textDensity: BhTextDensity
     val isDeviceOwner: Boolean
     val isInLockTask: Boolean
@@ -34,7 +39,10 @@ interface TtyShellHost {
     fun openCamera(): Boolean
     fun openSettings()
     fun lockNow(): Boolean
+    fun setDesignTheme(theme: BhDesignTheme)
+    fun setTtyPhosphor(phosphor: BhTtyPhosphor)
     fun toggleContrast()
+    fun toggleVeil()
     fun toggleDensity()
     fun regrantPermissions(): PermissionReport
     fun refreshAll()
@@ -45,7 +53,8 @@ object TtyShell {
     val COMMANDS = listOf(
         "help", "phone", "call", "sms", "inbox", "recents",
         "contacts", "dir", "ls", "whois", "cam", "settings",
-        "white", "sysinfo", "status", "perms", "night", "density", "clear",
+        "theme", "phos", "veil", "white", "sysinfo", "status",
+        "perms", "night", "density", "clear",
     )
 
     fun autocomplete(rawInput: String): List<String> {
@@ -65,145 +74,195 @@ object TtyShell {
 
         when (head) {
             "help", "?" -> {
-                host.log("NAV    1:phone  2:sms  3:dir  4:cam  5:set  0:white", TtyLineStyle.Accent)
-                host.log("COMMS  call <who> | sms <who> [text] | inbox | recents", TtyLineStyle.Dim)
-                host.log("DIR    contacts | ls [q] | whois <q>", TtyLineStyle.Dim)
-                host.log("SYS    sysinfo | perms | night | density | clear", TtyLineStyle.Dim)
+                host.log("── NAV ── 1:phone  2:sms  3:contacts  4:cam  5:set", TtyLineStyle.Accent)
+                host.log("  call <num|name>      dial number or contact", TtyLineStyle.Dim)
+                host.log("  sms <who> [text]     open SMS compose", TtyLineStyle.Dim)
+                host.log("  inbox / recents      inline SMS & call history", TtyLineStyle.Dim)
+                host.log("  ls [q] / whois <q>   search contacts", TtyLineStyle.Dim)
+                host.log("  theme [1-4|name]     classic | tty | monolith | atelier", TtyLineStyle.Dim)
+                host.log("  phos [green|amber|ice]  TTY phosphor tint", TtyLineStyle.Dim)
+                host.log("  veil / night / density / sysinfo / perms / white / clear", TtyLineStyle.Muted)
             }
-            "clear", "cls" -> {
-                val s = host.status
-                host.clearLog("tty1 cleared · ${s.dateText} ${s.timeText} · ${s.netTrafficLabel}")
-            }
-            "phone", "dial", "1" -> host.openPhone()
+
+            "phone", "dial", "tel", "1" -> host.openPhone()
+
             "call" -> {
                 if (arg.isEmpty()) {
                     host.openPhone()
                 } else {
-                    val match = host.cachedContacts.firstOrNull {
-                        it.name.contains(arg, ignoreCase = true) || it.number.contains(arg)
+                    val number = resolveTarget(arg, host)
+                    if (number == null) {
+                        host.log("call: no contact or number matching \"$arg\"", TtyLineStyle.Danger)
+                    } else {
+                        val err = host.placeCall(number)
+                        if (err != null) {
+                            host.log("call: $err", TtyLineStyle.Danger)
+                        } else {
+                            host.log("dialing $number ...", TtyLineStyle.Accent)
+                        }
                     }
-                    val target = match?.number ?: arg
-                    val label = if (match != null) "${match.name} (${match.number})" else target
-                    host.log("dialling $label ...", TtyLineStyle.White)
-                    val err = host.placeCall(target)
-                    if (err != null) host.log("err: $err", TtyLineStyle.Danger)
                 }
             }
-            "sms", "msg", "messages", "2" -> {
+
+            "sms", "msg", "2" -> {
                 if (arg.isEmpty()) {
                     host.openMessages()
                 } else {
-                    val firstToken = parts[1]
-                    val inlineBody = parts.drop(2).joinToString(" ").trim()
-                    val match = host.cachedContacts.firstOrNull {
-                        it.name.contains(firstToken, ignoreCase = true) || it.number.contains(firstToken)
+                    val targetToken = parts.getOrNull(1).orEmpty()
+                    val body = parts.drop(2).joinToString(" ").trim().ifEmpty { null }
+                    val number = resolveTarget(targetToken, host)
+                    if (number == null) {
+                        host.log("sms: no contact or number matching \"$targetToken\"", TtyLineStyle.Danger)
+                    } else {
+                        host.openSmsCompose(number, body)
                     }
-                    val addr = match?.number ?: firstToken
-                    host.openSmsCompose(addr, inlineBody.ifEmpty { null })
                 }
             }
+
             "inbox" -> {
-                val list = host.loadThreads(5)
-                if (list.isEmpty()) {
-                    host.log("inbox empty (0 threads)", TtyLineStyle.Muted)
+                val threads = host.loadThreads(8)
+                if (threads.isEmpty()) {
+                    host.log("inbox empty", TtyLineStyle.Muted)
                 } else {
-                    host.log("── INBOX (latest ${list.size}) ──", TtyLineStyle.Accent)
-                    list.forEach { t ->
-                        val tag = if (t.unreadCount > 0) "[${t.unreadCount} NEW]" else "[${t.timeLabel}]"
-                        val style = if (t.unreadCount > 0) TtyLineStyle.White else TtyLineStyle.Dim
-                        host.log("$tag ${t.displayName}: ${t.preview.take(36)}", style)
+                    host.log("── SMS INBOX (${threads.size}) ──", TtyLineStyle.Accent)
+                    threads.forEach { t ->
+                        val mark = if (t.unreadCount > 0) "●" else " "
+                        val who = if (host.veilMode) maskText(t.displayName) else t.displayName
+                        val prev = if (host.veilMode) "(VEIL)" else t.preview.take(28)
+                        host.log("$mark ${who.take(12).padEnd(12)} ${t.timeLabel.padEnd(5)} $prev", TtyLineStyle.Dim)
                     }
                 }
             }
+
             "recents" -> {
-                val list = host.loadRecentCalls(5)
-                if (list.isEmpty()) {
+                val calls = host.loadRecentCalls(8)
+                if (calls.isEmpty()) {
                     host.log("no recent calls", TtyLineStyle.Muted)
                 } else {
-                    host.log("── RECENT CALLS (latest ${list.size}) ──", TtyLineStyle.Accent)
-                    list.forEach { c ->
-                        val sym = when (c.direction) {
+                    host.log("── RECENT CALLS (${calls.size}) ──", TtyLineStyle.Accent)
+                    calls.forEach { c ->
+                        val arrow = when (c.direction) {
                             CallDirection.Incoming -> "↙"
                             CallDirection.Outgoing -> "↗"
-                            else -> "✕"
+                            CallDirection.Missed -> "✕"
+                            CallDirection.Rejected -> "✕"
+                            CallDirection.Blocked -> "⊘"
                         }
-                        val style = if (c.missed) TtyLineStyle.Danger else TtyLineStyle.Dim
-                        host.log("$sym ${c.displayName} · ${c.detail} · ${c.timeLabel}", style)
+                        val who = if (host.veilMode) maskText(c.displayName) else c.displayName
+                        host.log("$arrow ${who.take(14).padEnd(14)} ${c.detail.padEnd(7)} ${c.timeLabel}", TtyLineStyle.Dim)
                     }
                 }
             }
-            "contacts", "dir", "3" -> {
-                if (arg.isEmpty()) host.openContacts() else printContacts(arg, host)
-            }
+
+            "contacts", "dir", "3" -> host.openContacts()
+
             "ls" -> printContacts(arg, host)
+
             "whois" -> {
                 if (arg.isEmpty()) {
-                    host.log("usage: whois <name or number>", TtyLineStyle.Muted)
+                    host.log("usage: whois <name|number>", TtyLineStyle.Muted)
                 } else {
-                    val contact = host.cachedContacts.firstOrNull {
-                        it.name.contains(arg, ignoreCase = true) || it.number.contains(arg)
-                    }
-                    val lastCall = host.loadRecentCalls(30).firstOrNull {
-                        it.displayName.contains(arg, ignoreCase = true) || it.number.contains(arg)
-                    }
-                    val lastSms = host.loadThreads(30).firstOrNull {
-                        it.displayName.contains(arg, ignoreCase = true) || it.address.contains(arg)
-                    }
-                    if (contact == null && lastCall == null && lastSms == null) {
-                        host.log("whois: no record for \"$arg\"", TtyLineStyle.Muted)
-                    } else {
-                        val who = contact?.name ?: lastCall?.displayName ?: lastSms?.displayName ?: arg
-                        val num = contact?.number ?: lastCall?.number ?: lastSms?.address ?: "?"
-                        host.log("── WHOIS: $who ──", TtyLineStyle.Accent)
-                        host.log("num : $num", TtyLineStyle.White)
-                        if (lastCall != null) {
-                            host.log("call: ${lastCall.detail} (${lastCall.timeLabel})", TtyLineStyle.Dim)
-                        }
-                        if (lastSms != null) {
-                            host.log("sms : [${lastSms.timeLabel}] ${lastSms.preview.take(36)}", TtyLineStyle.Dim)
-                        }
-                    }
+                    printContacts(arg, host)
                 }
             }
+
             "cam", "camera", "4" -> {
-                if (!host.openCamera()) host.log("camera not available", TtyLineStyle.Muted)
+                if (!host.openCamera()) {
+                    host.log("cam: no camera app available", TtyLineStyle.Danger)
+                }
             }
+
             "set", "settings", "5" -> host.openSettings()
+
+            "theme" -> {
+                val next = when (arg.lowercase()) {
+                    "" -> host.designTheme.next()
+                    "1", "01", "classic" -> BhDesignTheme.Classic
+                    "2", "02", "tty" -> BhDesignTheme.Tty
+                    "3", "03", "monolith", "silent" -> BhDesignTheme.Monolith
+                    "4", "04", "atelier", "atelier66" -> BhDesignTheme.Atelier
+                    else -> {
+                        host.log("theme: choose classic | tty | monolith | atelier", TtyLineStyle.Danger)
+                        return
+                    }
+                }
+                host.setDesignTheme(next)
+                host.log("theme -> ${next.code} ${next.shortName}", TtyLineStyle.Accent)
+            }
+
+            "phos", "phosphor", "color" -> {
+                val next = when (arg.lowercase()) {
+                    "" -> host.ttyPhosphor.next()
+                    "green", "p31" -> BhTtyPhosphor.Green
+                    "amber", "vt220" -> BhTtyPhosphor.Amber
+                    "ice", "white" -> BhTtyPhosphor.Ice
+                    else -> {
+                        host.log("phos: choose green | amber | ice", TtyLineStyle.Danger)
+                        return
+                    }
+                }
+                host.setTtyPhosphor(next)
+                host.log("phosphor -> ${next.label}", TtyLineStyle.Accent)
+            }
+
+            "veil" -> {
+                host.toggleVeil()
+                host.log("veil privacy -> ${if (host.veilMode) "ON" else "OFF"}", TtyLineStyle.Accent)
+            }
+
             "white", "lock", "0" -> {
-                if (!host.lockNow()) host.log("white: requires Device Owner", TtyLineStyle.Danger)
+                if (!host.lockNow()) {
+                    host.log("white: requires Device Owner", TtyLineStyle.Danger)
+                }
             }
-            "night", "day" -> {
+
+            "night" -> {
                 host.toggleContrast()
-                host.log("contrast: ${if (host.darkMode) "PURE BLACK" else "CRT CHARCOAL"}", TtyLineStyle.Accent)
+                host.log("night amoled -> ${if (host.darkMode) "ON" else "OFF"}", TtyLineStyle.Accent)
             }
+
             "density" -> {
                 host.toggleDensity()
-                host.log("text density: ${host.textDensity.name.uppercase()}", TtyLineStyle.Accent)
+                host.log("density -> ${host.textDensity.name.uppercase()}", TtyLineStyle.Accent)
             }
+
             "perms" -> {
                 val rep = host.regrantPermissions()
-                val detail = if (rep.missing.isEmpty()) "ALL OK" else "MISSING: ${rep.missing.joinToString()}"
-                val style = if (rep.missing.isEmpty()) TtyLineStyle.Accent else TtyLineStyle.Danger
-                host.log("perms ${rep.granted}/${rep.total} · $detail", style)
+                if (rep.missing.isEmpty()) {
+                    host.log("perms ok: ${rep.granted}/${rep.total} bound", TtyLineStyle.Accent)
+                } else {
+                    host.log("perms missing (${rep.granted}/${rep.total}): ${rep.missing.joinToString()}", TtyLineStyle.Danger)
+                }
             }
-            "status", "sysinfo" -> {
+
+            "sysinfo", "status" -> {
                 host.refreshAll()
                 val s = host.status
-                val p = host.permReport
-                val owner = if (host.isDeviceOwner) "ACTIVE" else "OFF"
-                val lock = if (host.isInLockTask) "LOCKED" else "UNLOCKED"
-                val data = if (s.airplaneMode) "AIRPLANE" else if (s.dataActive) "DATA:ON" else "DATA:OFF"
-                val pwr = if (s.isCharging) "CHG" else "BAT"
-                host.log("── SYSINFO (${s.dateText} ${s.timeText}) ──", TtyLineStyle.Accent)
-                host.log("security : DO=$owner · LOCK=$lock · PERM=${p.granted}/${p.total}", TtyLineStyle.White)
-                host.log("radio    : ${s.signalLabel} (${s.signalBars}/4) · $data · ${s.netTrafficLabel}", TtyLineStyle.Dim)
-                host.log("power    : ${s.batteryPercent}% ($pwr) · density=${host.textDensity.name.lowercase()}", TtyLineStyle.Dim)
-                host.log("comms    : calls=${host.totalRecentCallsCount} (${host.missedCallsCount}m) · sms=${host.totalSmsThreadsCount} (${host.unreadSmsCount}u) · dir=${host.cachedContacts.size}", TtyLineStyle.Dim)
+                host.log("── BLACKHAND SYSINFO ──", TtyLineStyle.Accent)
+                host.log("THEME : ${host.designTheme.code} ${host.designTheme.shortName} · ${host.ttyPhosphor.label}", TtyLineStyle.White)
+                host.log("POST  : DO:${if (host.isDeviceOwner) "ON" else "OFF"} · LOCK:${if (host.isInLockTask) "ON" else "OFF"} · VEIL:${if (host.veilMode) "ON" else "OFF"}", TtyLineStyle.Dim)
+                host.log("RADIO : ${s.signalLabel} (${s.signalBars}/4) · ${s.netTrafficLabel}", TtyLineStyle.Dim)
+                host.log("POWER : ${s.batteryPercent}% ${if (s.isCharging) "CHG" else "BAT"} · ${s.dateText} ${s.timeText}", TtyLineStyle.Dim)
+                host.log("COMMS : TEL:${host.missedCallsCount}m/${host.totalRecentCallsCount} · SMS:${host.unreadSmsCount}u/${host.totalSmsThreadsCount} · DIR:${host.cachedContacts.size}", TtyLineStyle.Dim)
             }
-            else -> {
-                host.log("sh: $head: unknown command (type \"help\" or press Tab)", TtyLineStyle.Muted)
-            }
+
+            "clear", "cls" -> host.clearLog("tty1 cleared — ${host.status.netTrafficLabel}")
+
+            else -> host.log("sh: $head: unknown command (try \"help\")", TtyLineStyle.Muted)
         }
+    }
+
+    private fun resolveTarget(query: String, host: TtyShellHost): String? {
+        val digits = query.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        if (digits.length >= 3 && digits.length >= query.length - 2) return digits
+        val match = host.cachedContacts.firstOrNull {
+            it.name.contains(query, ignoreCase = true) || it.number.contains(query, ignoreCase = true)
+        }
+        return match?.number
+    }
+
+    private fun maskText(s: String): String = s.split(" ").joinToString(" ") { part ->
+        if (part.length <= 1) part else part.first() + "▪".repeat((part.length - 1).coerceAtLeast(2))
     }
 
     private fun printContacts(query: String, host: TtyShellHost) {
@@ -219,7 +278,9 @@ object TtyShell {
         } else {
             host.log("── CONTACTS (${list.size}/${host.cachedContacts.size}) ──", TtyLineStyle.Accent)
             list.forEachIndexed { i, c ->
-                host.log("%02d %-14s %s".format(i + 1, c.name.take(14), c.number), TtyLineStyle.Dim)
+                val name = if (host.veilMode) maskText(c.name) else c.name
+                val num = if (host.veilMode) "••••••••" else c.number
+                host.log("%02d %-14s %s".format(i + 1, name.take(14), num), TtyLineStyle.Dim)
             }
         }
     }

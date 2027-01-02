@@ -7,6 +7,7 @@ import android.view.KeyEvent
  */
 enum class BhInputMode {
     Shell,
+    LauncherMenu,
     Menu,
     Dialer,
     FilterList,
@@ -37,6 +38,7 @@ sealed interface BhAction {
     data object DeleteChar : BhAction
     data object Send : BhAction
     data object NewLine : BhAction
+    data class QuickDigit(val digit: Int) : BhAction
     data class TypeChar(val char: Char) : BhAction
 }
 
@@ -51,6 +53,21 @@ object KeyMap {
             BhKey.Backspace -> BhAction.DeleteChar
             is BhKey.CharKey -> BhAction.TypeChar(key.char)
             BhKey.Left, BhKey.Right -> null
+        }
+
+        BhInputMode.LauncherMenu -> when (key) {
+            BhKey.Up -> BhAction.MoveUp
+            BhKey.Down -> BhAction.MoveDown
+            BhKey.Left -> BhAction.PrevTab
+            BhKey.Right, BhKey.Tab -> BhAction.NextTab
+            BhKey.Enter, BhKey.AltEnter -> BhAction.Activate
+            BhKey.Back, BhKey.Backspace -> BhAction.Back
+            is BhKey.CharKey -> when (val c = key.char.lowercaseChar()) {
+                'w' -> BhAction.MoveUp
+                's' -> BhAction.MoveDown
+                in '0'..'9' -> BhAction.QuickDigit(c - '0')
+                else -> null
+            }
         }
 
         BhInputMode.Menu -> when (key) {

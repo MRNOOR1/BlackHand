@@ -16,6 +16,16 @@ class KeyMapTest {
     }
 
     @Test
+    fun launcherMenuMovesWithWSAndQuickLaunchesDigits() {
+        assertEquals(BhAction.MoveUp, KeyMap.map(BhInputMode.LauncherMenu, BhKey.CharKey('w')))
+        assertEquals(BhAction.MoveDown, KeyMap.map(BhInputMode.LauncherMenu, BhKey.CharKey('s')))
+        assertEquals(BhAction.QuickDigit(1), KeyMap.map(BhInputMode.LauncherMenu, BhKey.CharKey('1')))
+        assertEquals(BhAction.QuickDigit(0), KeyMap.map(BhInputMode.LauncherMenu, BhKey.CharKey('0')))
+        assertEquals(BhAction.Activate, KeyMap.map(BhInputMode.LauncherMenu, BhKey.Enter))
+        assertNull(KeyMap.map(BhInputMode.LauncherMenu, BhKey.CharKey('a')))
+    }
+
+    @Test
     fun letterMovesInMenuAndTypesInTextBox() {
         assertEquals(BhAction.MoveUp, KeyMap.map(BhInputMode.Menu, BhKey.CharKey('w')))
         assertEquals(BhAction.MoveUp, KeyMap.map(BhInputMode.Menu, BhKey.CharKey('W')))

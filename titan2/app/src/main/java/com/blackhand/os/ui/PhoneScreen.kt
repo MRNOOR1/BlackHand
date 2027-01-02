@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -65,8 +64,16 @@ fun PhoneScreen(
     onClear: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val design = BhTheme.design
     val colors = BhTheme.colors
     val typo = BhTheme.typography
+    val cardShape = RoundedCornerShape(
+        when (design) {
+            BhDesignTheme.Classic, BhDesignTheme.Monolith -> 2.dp
+            BhDesignTheme.Tty -> 5.dp
+            BhDesignTheme.Atelier -> 8.dp
+        },
+    )
     val selectedCall = recentCalls.getOrNull(selectedIndex)
     val targetNumber = if (tab == PhoneTab.Keypad) {
         dialNumber.ifEmpty { selectedCall?.number.orEmpty() }
@@ -80,11 +87,7 @@ fun PhoneScreen(
         listOf(DialKeySpec('*', ","), DialKeySpec('0', "+"), DialKeySpec('#', ";")),
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
+    BhScreenScaffold {
         BhStatusStrip(state = status)
         BhHeader(
             title = if (tab == PhoneTab.Recent) "RECENT CALLS" else "PHONE DIALER",
@@ -112,9 +115,9 @@ fun PhoneScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(colors.bar)
-                    .border(1.dp, if (dialNumber.isNotEmpty()) colors.accent else colors.line, RoundedCornerShape(5.dp))
+                    .clip(cardShape)
+                    .background(if (design == BhDesignTheme.Atelier) colors.surface else colors.bar)
+                    .border(1.dp, if (dialNumber.isNotEmpty()) colors.accent else colors.line, cardShape)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -156,7 +159,6 @@ fun PhoneScreen(
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
             ) {
-                val shape = RoundedCornerShape(5.dp)
                 keyRows.forEach { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -167,9 +169,9 @@ fun PhoneScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(38.dp)
-                                    .clip(shape)
+                                    .clip(cardShape)
                                     .background(colors.bar)
-                                    .border(1.dp, colors.line, shape)
+                                    .border(1.dp, colors.line, cardShape)
                                     .clickable { onTypeChar(key.digit) },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
@@ -196,8 +198,8 @@ fun PhoneScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(28.dp)
-                            .clip(shape)
-                            .border(1.dp, colors.line, shape)
+                            .clip(cardShape)
+                            .border(1.dp, colors.line, cardShape)
                             .clickable { onTypeChar('+') },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -207,8 +209,8 @@ fun PhoneScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(28.dp)
-                            .clip(shape)
-                            .border(1.dp, colors.line, shape)
+                            .clip(cardShape)
+                            .border(1.dp, colors.line, cardShape)
                             .clickable(onClick = onBackspace),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -218,8 +220,8 @@ fun PhoneScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(28.dp)
-                            .clip(shape)
-                            .border(1.dp, colors.line, shape)
+                            .clip(cardShape)
+                            .border(1.dp, colors.line, cardShape)
                             .clickable(onClick = onClear),
                         contentAlignment = Alignment.Center,
                     ) {

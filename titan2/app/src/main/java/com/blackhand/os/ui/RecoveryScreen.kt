@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,11 +26,7 @@ fun RecoveryScreen(
     val colors = BhTheme.colors
     val typo = BhTheme.typography
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
+    BhScreenScaffold {
         BhStatusStrip(state = status)
         BhHeader(
             title = "RECOVERY MODE",
@@ -53,7 +48,7 @@ fun RecoveryScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(5.dp))
                     .background(colors.bar)
-                    .border(1.dp, colors.danger, RoundedCornerShape(5.dp))
+                    .border(1.dp, colors.dangerBorder, RoundedCornerShape(5.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -69,7 +64,7 @@ fun RecoveryScreen(
                     text = if (crashTripped) {
                         "Lockdown was automatically paused to keep the device recoverable. Inspect logs via ADB or re-arm BlackHand OS below."
                     } else {
-                        "Lock Task Mode is inactive. Re-arm to return to BlackHand TTY, or exit cleanly to stock Android."
+                        "Lock Task Mode is inactive. Re-arm to return to BlackHand OS, or exit cleanly to stock Android."
                     },
                     style = typo.log.copy(color = colors.mainText),
                 )

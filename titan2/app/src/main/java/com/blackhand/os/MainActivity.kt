@@ -31,14 +31,17 @@ import com.blackhand.os.phone.SmsThreadSummary
 import com.blackhand.os.phone.StatusSnapshot
 import com.blackhand.os.ui.BhAction
 import com.blackhand.os.ui.BhChipSpec
+import com.blackhand.os.ui.BhDesignTheme
 import com.blackhand.os.ui.BhInputMode
 import com.blackhand.os.ui.BhKey
 import com.blackhand.os.ui.BhStatusBarState
 import com.blackhand.os.ui.BhTextDensity
+import com.blackhand.os.ui.BhTtyPhosphor
 import com.blackhand.os.ui.BlackHandTheme
 import com.blackhand.os.ui.ContactDirectoryRow
 import com.blackhand.os.ui.ContactPickerRow
 import com.blackhand.os.ui.ContactsScreen
+import com.blackhand.os.ui.HomeMenuEntry
 import com.blackhand.os.ui.HomeScreen
 import com.blackhand.os.ui.HomeTelemetry
 import com.blackhand.os.ui.KeyMap
@@ -54,6 +57,7 @@ import com.blackhand.os.ui.SettingsScreen
 import com.blackhand.os.ui.ThreadMessageRow
 import com.blackhand.os.ui.TtyLine
 import com.blackhand.os.ui.TtyLineStyle
+import java.time.LocalTime
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -72,8 +76,17 @@ class MainActivity : ComponentActivity() {
     private var crashTripped by mutableStateOf(false)
     private var screen by mutableStateOf(Screen.Home)
     private var selectedIndex by mutableIntStateOf(0)
+    private var homeMenuSelectedIndex by mutableIntStateOf(0)
+
+    // Persisted UI theme & display preferences
+    private var designTheme by mutableStateOf(BhDesignTheme.Tty)
+    private var ttyPhosphor by mutableStateOf(BhTtyPhosphor.Green)
     private var darkMode by mutableStateOf(true)
+    private var veilMode by mutableStateOf(false)
     private var textDensity by mutableStateOf(BhTextDensity.Compact)
+    private var atelierGuardOpen by mutableStateOf(false)
+
+    private var currentSecond by mutableIntStateOf(LocalTime.now().second)
     private var status by mutableStateOf(
         StatusSnapshot(0, false, "NO SIM", "00:00", "--- -- ---", 100, false, false, false, "NET:0B")
     )
@@ -128,7 +141,10 @@ class MainActivity : ComponentActivity() {
     private val shellHost = object : TtyShellHost {
         override val status get() = this@MainActivity.status
         override val permReport get() = this@MainActivity.permReport
+        override val designTheme get() = this@MainActivity.designTheme
+        override val ttyPhosphor get() = this@MainActivity.ttyPhosphor
         override val darkMode get() = this@MainActivity.darkMode
+        override val veilMode get() = this@MainActivity.veilMode
         override val textDensity get() = this@MainActivity.textDensity
         override val isDeviceOwner get() = lockdown.isDeviceOwner()
         override val isInLockTask get() = lockdown.isInLockTask()
@@ -161,13 +177,12 @@ class MainActivity : ComponentActivity() {
             apps.open(pkg)
             return true
         }
-        override fun openSettings() {
-            settingsNote = ""
-            screen = Screen.Settings
-            selectedIndex = 0
-        }
+        override fun openSettings() = openSettingsScreen()
         override fun lockNow() = lockdown.lockNow()
+        override fun setDesignTheme(theme: BhDesignTheme) = selectDesignTheme(theme)
+        override fun setTtyPhosphor(phosphor: BhTtyPhosphor) = selectTtyPhosphor(phosphor)
         override fun toggleContrast() = toggleDarkMode()
+        override fun toggleVeil() = toggleVeilMode()
         override fun toggleDensity() = toggleTextDensity()
         override fun regrantPermissions(): PermissionReport {
             lockdown.grantOwnPermissions()
@@ -188,8 +203,11 @@ class MainActivity : ComponentActivity() {
         callRepo = CallRepository(this, contacts)
         smsRepo = SmsRepository(this, contacts)
 
-        val uiPrefs = getSharedPreferences("bh_ui_prefs", MODE_PRIVATE)
+        val uiPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        designTheme = BhDesignTheme.fromId(uiPrefs.getString(KEY_UI_THEME, BhDesignTheme.Tty.id))
+        ttyPhosphor = BhTtyPhosphor.fromId(uiPrefs.getString(KEY_TTY_PHOSPHOR, BhTtyPhosphor.Green.id))
         darkMode = uiPrefs.getBoolean(KEY_DARK_MODE, true)
+        veilMode = uiPrefs.getBoolean(KEY_VEIL_MODE, false)
         textDensity = if (uiPrefs.getBoolean(KEY_COMFORT_DENSITY, false)) {
             BhTextDensity.Comfort
         } else {
@@ -218,7 +236,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BlackHandTheme(darkMode = darkMode, density = textDensity) {
+            // Lightweight 1-second clock tick for Monolith hairline horizon & Atelier 28-tick scale
+            LaunchedEffect(screen, designTheme) {
+                if (screen == Screen.Home && (designTheme == BhDesignTheme.Monolith || designTheme == BhDesignTheme.Atelier)) {
+                    while (true) {
+                        val now = LocalTime.now()
+                        currentSecond = now.second
+                        delay(1_000L)
+                    }
+                }
+            }
+
+            BlackHandTheme(
+                design = designTheme,
+                ttyPhosphor = ttyPhosphor,
+                darkMode = darkMode,
+                density = textDensity,
+            ) {
                 val bar = buildStatusBarState()
                 if (showingRecovery) {
                     RecoveryScreen(
@@ -230,13 +264,20 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     when (screen) {
-                        Screen.Home -> HomeScreen(
-                            status = bar,
-                            telemetry = buildHomeTelemetry(),
-                            ttyLines = ttyLines,
-                            promptInput = ttyInput,
-                            chips = buildHomeChips(),
-                        )
+                        Screen.Home -> {
+                            val menuItems = buildHomeMenuEntries()
+                            HomeScreen(
+                                status = bar,
+                                telemetry = buildHomeTelemetry(),
+                                menuItems = menuItems,
+                                selectedMenuIndex = homeMenuSelectedIndex.coerceIn(0, (menuItems.size - 1).coerceAtLeast(0)),
+                                onSelectMenuIndex = { homeMenuSelectedIndex = it },
+                                onLockWhite = { lockdown.lockNow() },
+                                ttyLines = ttyLines,
+                                promptInput = ttyInput,
+                                chips = buildHomeChips(),
+                            )
+                        }
 
                         Screen.Phone -> {
                             val callRows = recentCalls.map {
@@ -250,7 +291,7 @@ class MainActivity : ComponentActivity() {
                                 PhoneCallRow(
                                     id = it.id,
                                     number = it.number,
-                                    label = it.displayName,
+                                    label = veilName(it.displayName),
                                     prefix = prefix,
                                     detail = it.detail,
                                     timeLabel = it.timeLabel,
@@ -301,7 +342,12 @@ class MainActivity : ComponentActivity() {
 
                         Screen.Contacts -> {
                             val filtered = filteredDirectoryContacts()
-                            val rows = filtered.map { ContactDirectoryRow(it.name, it.number) }
+                            val rows = filtered.map {
+                                ContactDirectoryRow(
+                                    name = veilName(it.name),
+                                    number = if (veilMode) veilNumber(it.number) else it.number,
+                                )
+                            }
                             ContactsScreen(
                                 status = bar,
                                 filterQuery = contactsFilter,
@@ -309,8 +355,12 @@ class MainActivity : ComponentActivity() {
                                 totalCount = cachedContacts.size,
                                 selectedIndex = contactsSelectedIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0)),
                                 onSelectIndex = { contactsSelectedIndex = it },
-                                onCall = { num -> placeCallFromUi(num) },
-                                onMessage = { num -> openSmsThreadForAddress(num) },
+                                onCall = { _ ->
+                                    filtered.getOrNull(contactsSelectedIndex)?.let { placeCallFromUi(it.number) }
+                                },
+                                onMessage = { _ ->
+                                    filtered.getOrNull(contactsSelectedIndex)?.let { openSmsThreadForAddress(it.number) }
+                                },
                                 onClearFilter = {
                                     contactsFilter = ""
                                     contactsSelectedIndex = 0
@@ -323,7 +373,8 @@ class MainActivity : ComponentActivity() {
                         Screen.Messages -> {
                             val threadRows = smsThreads.map {
                                 val hasDraft = it.draftPreview.isNotEmpty()
-                                val preview = if (hasDraft) "DRAFT: ${it.draftPreview}" else it.preview
+                                val rawPreview = if (hasDraft) "DRAFT: ${it.draftPreview}" else it.preview
+                                val preview = if (veilMode) "▪▪▪▪▪▪ ▪▪▪▪ (VEIL)" else rawPreview
                                 val rightTop = when {
                                     it.unreadCount > 0 -> "${it.unreadCount} NEW"
                                     hasDraft -> "DRAFT"
@@ -333,7 +384,7 @@ class MainActivity : ComponentActivity() {
                                 MessageThreadRow(
                                     threadId = it.threadId,
                                     address = it.address,
-                                    label = it.displayName,
+                                    label = veilName(it.displayName),
                                     preview = preview,
                                     rightText = rightTop,
                                     rightSubText = rightSub,
@@ -344,7 +395,12 @@ class MainActivity : ComponentActivity() {
                             val msgRows = activeThreadMessages.map {
                                 ThreadMessageRow(it.id, it.body, it.mine, it.timeLabel, it.dayLabel)
                             }
-                            val pickerRows = cachedContacts.map { ContactPickerRow(it.name, it.number) }
+                            val pickerRows = cachedContacts.map {
+                                ContactPickerRow(
+                                    name = veilName(it.name),
+                                    number = if (veilMode) veilNumber(it.number) else it.number,
+                                )
+                            }
                             val activeDraft = if (activeSmsAddress.isNotEmpty()) {
                                 smsRepo.loadDraft(activeSmsAddress).replace('\n', ' ').trim()
                             } else {
@@ -381,9 +437,20 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenNewMessage = { openNewMessageTo() },
                                 onSelectListIndex = { messagesSelectedIndex = it },
-                                onOpenThread = { row -> openSmsThread(row.address, row.threadId, row.label) },
+                                onOpenThread = { row ->
+                                    val real = smsThreads.firstOrNull { it.address == row.address }
+                                    openSmsThread(row.address, row.threadId, real?.displayName ?: row.address)
+                                },
                                 onCallAddress = { addr -> placeCallFromUi(addr) },
-                                onPickRecipient = { addr -> openSmsThreadForAddress(addr) },
+                                onPickRecipient = { addr ->
+                                    val realContact = cachedContacts.getOrNull(toSelectedIndex)
+                                    val target = if (veilMode && realContact != null && veilNumber(realContact.number) == addr) {
+                                        realContact.number
+                                    } else {
+                                        addr
+                                    }
+                                    openSmsThreadForAddress(target)
+                                },
                                 onOpenCompose = { openSmsCompose() },
                                 onSendDraft = { sendCurrentDraft() },
                                 onBack = { handleMessagesBack() },
@@ -394,9 +461,14 @@ class MainActivity : ComponentActivity() {
                             val rows = buildSettingsRows()
                             SettingsScreen(
                                 status = bar,
+                                activeTheme = designTheme,
                                 rows = rows,
                                 selectedIndex = selectedIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0)),
                                 feedbackNote = settingsNote,
+                                onSelectTheme = { chosen ->
+                                    selectDesignTheme(chosen)
+                                    settingsNote = "THEME: ${chosen.code} ${chosen.displayName.uppercase()}"
+                                },
                                 onSelectRow = { selectedIndex = it },
                                 onBack = { navigateHome() },
                             )
@@ -435,7 +507,7 @@ class MainActivity : ComponentActivity() {
     private fun currentInputMode(): BhInputMode {
         if (showingRecovery) return BhInputMode.Menu
         return when (screen) {
-            Screen.Home -> BhInputMode.Shell
+            Screen.Home -> if (designTheme == BhDesignTheme.Tty) BhInputMode.Shell else BhInputMode.LauncherMenu
             Screen.Settings -> BhInputMode.Menu
             Screen.Phone -> BhInputMode.Dialer
             Screen.Contacts -> BhInputMode.FilterList
@@ -458,14 +530,67 @@ class MainActivity : ComponentActivity() {
             return true
         }
         return when (screen) {
-            Screen.Home -> handleShellAction(action)
-            Screen.Settings -> handleMenuAction(buildSettingsRows().size, action) { idx ->
-                buildSettingsRows()[idx].onActivate()
+            Screen.Home -> if (designTheme == BhDesignTheme.Tty) {
+                handleShellAction(action)
+            } else {
+                handleLauncherMenuAction(action)
             }
+            Screen.Settings -> handleSettingsAction(action)
             Screen.Phone -> handlePhoneAction(action)
             Screen.Contacts -> handleContactsAction(action)
             Screen.Messages -> handleMessagesAction(action)
         }
+    }
+
+    private fun handleLauncherMenuAction(action: BhAction): Boolean {
+        val items = buildHomeMenuEntries()
+        if (items.isEmpty()) return false
+        when (action) {
+            BhAction.MoveUp -> homeMenuSelectedIndex = (homeMenuSelectedIndex - 1 + items.size) % items.size
+            BhAction.MoveDown -> homeMenuSelectedIndex = (homeMenuSelectedIndex + 1) % items.size
+            BhAction.Activate -> items[homeMenuSelectedIndex.coerceIn(0, items.lastIndex)].onOpen()
+            is BhAction.QuickDigit -> {
+                if (action.digit == 0) {
+                    if (lockdown.isDeviceOwner()) lockdown.lockNow()
+                } else {
+                    val idx = items.indexOfFirst { it.number == action.digit }
+                    if (idx >= 0) {
+                        homeMenuSelectedIndex = idx
+                        items[idx].onOpen()
+                    }
+                }
+            }
+            BhAction.Back -> return true
+            else -> return false
+        }
+        return true
+    }
+
+    private fun handleSettingsAction(action: BhAction): Boolean {
+        val rows = buildSettingsRows()
+        if (rows.isEmpty()) return false
+        when (action) {
+            BhAction.MoveUp -> selectedIndex = (selectedIndex - 1 + rows.size) % rows.size
+            BhAction.MoveDown -> selectedIndex = (selectedIndex + 1) % rows.size
+            BhAction.PrevTab -> {
+                val all = BhDesignTheme.entries
+                val prev = all[(designTheme.ordinal - 1 + all.size) % all.size]
+                selectDesignTheme(prev)
+                settingsNote = "THEME: ${prev.code} ${prev.displayName.uppercase()}"
+            }
+            BhAction.NextTab -> {
+                val next = designTheme.next()
+                selectDesignTheme(next)
+                settingsNote = "THEME: ${next.code} ${next.displayName.uppercase()}"
+            }
+            BhAction.Activate -> rows[selectedIndex.coerceIn(0, rows.lastIndex)].onActivate()
+            BhAction.Back -> {
+                saveDraftIfAny()
+                navigateHome()
+            }
+            else -> return false
+        }
+        return true
     }
 
     private fun handleShellAction(action: BhAction): Boolean {
@@ -530,7 +655,7 @@ class MainActivity : ComponentActivity() {
         ttyLines = listOf(
             TtyLine(nextLineId++, "[ok] tty1 online · $permState", TtyLineStyle.Accent),
             TtyLine(nextLineId++, "[nav] 1:phone  2:sms  3:dir  4:cam  5:set  0:white", TtyLineStyle.Dim),
-            TtyLine(nextLineId++, "[tip] try \"sysinfo\", \"inbox\", \"recents\", or \"help\"", TtyLineStyle.Muted),
+            TtyLine(nextLineId++, "[tip] try \"theme\", \"phos\", \"sysinfo\", or \"help\"", TtyLineStyle.Muted),
         )
     }
 
@@ -557,6 +682,63 @@ class MainActivity : ComponentActivity() {
             batteryPercent = status.batteryPercent,
             isCharging = status.isCharging,
             locked = lockdown.isInLockTask(),
+            veilMode = veilMode,
+        )
+    }
+
+    private fun buildHomeMenuEntries(): List<HomeMenuEntry> = buildList {
+        var idx = 1
+        add(
+            HomeMenuEntry(
+                id = "phone",
+                number = idx++,
+                classicLabel = "PHONE",
+                monolithLabel = "Phone",
+                badgeCount = missedCallsCount,
+                onOpen = { openPhoneScreen() },
+            ),
+        )
+        add(
+            HomeMenuEntry(
+                id = "sms",
+                number = idx++,
+                classicLabel = "SMS",
+                monolithLabel = "Messages",
+                badgeCount = unreadSmsCount,
+                onOpen = { openMessagesScreen() },
+            ),
+        )
+        add(
+            HomeMenuEntry(
+                id = "contacts",
+                number = idx++,
+                classicLabel = "CONTACTS",
+                monolithLabel = "Contacts",
+                badgeCount = 0,
+                onOpen = { openContactsScreen() },
+            ),
+        )
+        if (apps.camera != null) {
+            add(
+                HomeMenuEntry(
+                    id = "camera",
+                    number = idx++,
+                    classicLabel = "CAMERA",
+                    monolithLabel = "Camera",
+                    badgeCount = 0,
+                    onOpen = { apps.camera?.let { apps.open(it) } },
+                ),
+            )
+        }
+        add(
+            HomeMenuEntry(
+                id = "settings",
+                number = idx,
+                classicLabel = "SETTINGS",
+                monolithLabel = "Settings",
+                badgeCount = 0,
+                onOpen = { openSettingsScreen() },
+            ),
         )
     }
 
@@ -576,6 +758,7 @@ class MainActivity : ComponentActivity() {
         }
         return HomeTelemetry(
             dateText = status.dateText,
+            secondOfMinute = currentSecond,
             deviceOwner = lockdown.isDeviceOwner(),
             lockTask = lockdown.isInLockTask(),
             missedCalls = missedCallsCount,
@@ -598,21 +781,6 @@ class MainActivity : ComponentActivity() {
         if (apps.camera != null) add(BhChipSpec("4:cam") { runTtyCommand("cam") })
         add(BhChipSpec("5:set") { runTtyCommand("set") })
         if (lockdown.isDeviceOwner()) add(BhChipSpec("0:white") { runTtyCommand("white") })
-    }
-
-    private fun handleMenuAction(count: Int, action: BhAction, onActivate: (Int) -> Unit): Boolean {
-        if (count == 0) return false
-        when (action) {
-            BhAction.MoveUp -> selectedIndex = (selectedIndex - 1 + count) % count
-            BhAction.MoveDown -> selectedIndex = (selectedIndex + 1) % count
-            BhAction.Activate -> onActivate(selectedIndex.coerceIn(0, count - 1))
-            BhAction.Back -> {
-                saveDraftIfAny()
-                navigateHome()
-            }
-            else -> return false
-        }
-        return true
     }
 
     private fun handlePhoneAction(action: BhAction): Boolean {
@@ -819,6 +987,13 @@ class MainActivity : ComponentActivity() {
         screen = Screen.Contacts
     }
 
+    private fun openSettingsScreen() {
+        settingsNote = ""
+        atelierGuardOpen = false
+        selectedIndex = 0
+        screen = Screen.Settings
+    }
+
     private fun placeCallFromUi(number: String) {
         val err = callRepo.placeCall(number)
         if (err != null) phoneNote = err else {
@@ -888,7 +1063,24 @@ class MainActivity : ComponentActivity() {
         val match = cachedContacts.firstOrNull {
             it.number.filter { c -> c.isDigit() || c == '+' }.contains(clean)
         } ?: return ""
-        return "${match.name} · ${match.number}"
+        val name = veilName(match.name)
+        val num = if (veilMode) veilNumber(match.number) else match.number
+        return "$name · $num"
+    }
+
+    private fun veilName(raw: String): String {
+        if (!veilMode || raw.isBlank()) return raw
+        if (raw.all { it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' }) {
+            return veilNumber(raw)
+        }
+        return raw.split(" ").joinToString(" ") { part ->
+            if (part.length <= 1) part else part.first() + "▪".repeat((part.length - 1).coerceAtLeast(2))
+        }
+    }
+
+    private fun veilNumber(raw: String): String {
+        if (raw.length <= 4) return "••••"
+        return raw.take(3) + "▪▪▪▪" + raw.takeLast(2)
     }
 
     private fun filteredDirectoryContacts(): List<ContactEntry> =
@@ -909,6 +1101,7 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun refreshLiveState() {
+        currentSecond = LocalTime.now().second
         status = phoneStatus.read()
         permReport = lockdown.permissionReport()
         val recent = callRepo.loadRecent(30)
@@ -929,29 +1122,74 @@ class MainActivity : ComponentActivity() {
     private fun buildSettingsRows(): List<SettingsRowItem> = buildList {
         add(
             SettingsRowItem(
-                id = "theme",
+                id = "ui_theme",
                 section = "DISPLAY",
-                title = "Background Contrast",
-                subtitle = if (darkMode) "Pure black AMOLED canvas" else "CRT dark charcoal canvas",
-                valueText = if (darkMode) "BLACK" else "CRT",
+                title = "Active Theme",
+                subtitle = designTheme.tagline,
+                valueText = "${designTheme.code} ${designTheme.shortName}",
+                onActivate = {
+                    val next = designTheme.next()
+                    selectDesignTheme(next)
+                    settingsNote = "THEME: ${next.code} ${next.displayName.uppercase()}"
+                },
+            ),
+        )
+        if (designTheme == BhDesignTheme.Tty) {
+            add(
+                SettingsRowItem(
+                    id = "tty_phosphor",
+                    section = "DISPLAY",
+                    title = "TTY Phosphor",
+                    subtitle = "Cycle P31 Green, VT220 Amber, or Ice White",
+                    valueText = ttyPhosphor.label,
+                    onActivate = {
+                        val next = ttyPhosphor.next()
+                        selectTtyPhosphor(next)
+                        settingsNote = "PHOSPHOR: ${next.label}"
+                    },
+                ),
+            )
+        }
+        add(
+            SettingsRowItem(
+                id = "night_mode",
+                section = "DISPLAY",
+                title = "Night AMOLED",
+                subtitle = if (darkMode) "Pure #000000 OLED low-glare tokens" else "Standard daytime calibrated tokens",
+                valueText = if (darkMode) "ON" else "OFF",
+                toggleChecked = darkMode,
                 onActivate = {
                     toggleDarkMode()
-                    settingsNote = "CONTRAST: ${if (darkMode) "PURE BLACK" else "CRT CHARCOAL"}"
+                    settingsNote = "NIGHT AMOLED: ${if (darkMode) "ON" else "OFF"}"
                 },
-            )
+            ),
+        )
+        add(
+            SettingsRowItem(
+                id = "veil_mode",
+                section = "DISPLAY",
+                title = "Veil Privacy Mask",
+                subtitle = "Redact contact names & SMS previews in lists",
+                valueText = if (veilMode) "ON" else "OFF",
+                toggleChecked = veilMode,
+                onActivate = {
+                    toggleVeilMode()
+                    settingsNote = "VEIL PRIVACY: ${if (veilMode) "ON" else "OFF"}"
+                },
+            ),
         )
         add(
             SettingsRowItem(
                 id = "density",
                 section = "DISPLAY",
                 title = "Text Density",
-                subtitle = "Monospace font scale across all TTY views",
+                subtitle = "Typography scale across all screens",
                 valueText = textDensity.name.uppercase(),
                 onActivate = {
                     toggleTextDensity()
                     settingsNote = "DENSITY: ${textDensity.name.uppercase()}"
                 },
-            )
+            ),
         )
         add(
             SettingsRowItem(
@@ -965,7 +1203,7 @@ class MainActivity : ComponentActivity() {
                     refreshLiveState()
                     settingsNote = "POSTURE REFRESHED"
                 },
-            )
+            ),
         )
         add(
             SettingsRowItem(
@@ -988,7 +1226,7 @@ class MainActivity : ComponentActivity() {
                         "STILL MISSING: ${permReport.missing.joinToString()}"
                     }
                 },
-            )
+            ),
         )
         add(
             SettingsRowItem(
@@ -1001,7 +1239,7 @@ class MainActivity : ComponentActivity() {
                     refreshLiveState()
                     settingsNote = "RADIO TELEMETRY REFRESHED"
                 },
-            )
+            ),
         )
         add(
             SettingsRowItem(
@@ -1012,43 +1250,93 @@ class MainActivity : ComponentActivity() {
                 valueText = "${status.batteryPercent}%",
                 danger = status.batteryPercent in 0..15 && !status.isCharging,
                 onActivate = { refreshLiveState() },
-            )
+            ),
         )
-        if (lockdown.isDeviceOwner()) {
-            add(
-                SettingsRowItem(
-                    id = "hand_white",
-                    section = "ACTIONS",
-                    title = "HAND WHITE",
-                    subtitle = "Lock screen immediately via hardware keyguard",
-                    valueText = "LOCK",
-                    onActivate = { lockdown.lockNow() },
+
+        val hasDeviceActions = lockdown.isDeviceOwner()
+        if (hasDeviceActions) {
+            if (designTheme == BhDesignTheme.Atelier && !atelierGuardOpen) {
+                add(
+                    SettingsRowItem(
+                        id = "atelier_guard",
+                        section = "ACTIONS",
+                        title = "▲ LIFT SAFETY GUARD",
+                        subtitle = "Reveal Hand White Lock & Exit Android",
+                        valueText = "GUARD",
+                        danger = true,
+                        onActivate = {
+                            atelierGuardOpen = true
+                            settingsNote = "SAFETY GUARD LIFTED"
+                        },
+                    ),
                 )
-            )
-        }
-        if (isDebuggable && lockdown.isDeviceOwner()) {
-            add(
-                SettingsRowItem(
-                    id = "exit_lockdown",
-                    section = "ACTIONS",
-                    title = "EXIT TO ANDROID",
-                    subtitle = "Disarm lockdown cleanly (debug build)",
-                    valueText = "DEBUG",
-                    danger = true,
-                    onActivate = { exitAndClear() },
+            } else {
+                if (designTheme == BhDesignTheme.Atelier) {
+                    add(
+                        SettingsRowItem(
+                            id = "atelier_guard_close",
+                            section = "ACTIONS",
+                            title = "CLOSE SAFETY GUARD",
+                            subtitle = "Re-cover Hand White & Exit controls",
+                            valueText = "CLOSE",
+                            onActivate = {
+                                atelierGuardOpen = false
+                                settingsNote = "SAFETY GUARD CLOSED"
+                            },
+                        ),
+                    )
+                }
+                add(
+                    SettingsRowItem(
+                        id = "hand_white",
+                        section = "ACTIONS",
+                        title = "HAND WHITE",
+                        subtitle = "Lock screen immediately via hardware keyguard",
+                        valueText = "LOCK",
+                        onActivate = { lockdown.lockNow() },
+                    ),
                 )
-            )
+                if (isDebuggable) {
+                    add(
+                        SettingsRowItem(
+                            id = "exit_lockdown",
+                            section = "ACTIONS",
+                            title = "EXIT TO ANDROID",
+                            subtitle = "Disarm lockdown cleanly (debug build)",
+                            valueText = "DEBUG",
+                            danger = true,
+                            onActivate = { exitAndClear() },
+                        ),
+                    )
+                }
+            }
         }
+    }
+
+    private fun selectDesignTheme(theme: BhDesignTheme) {
+        designTheme = theme
+        atelierGuardOpen = false
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_UI_THEME, theme.id).apply()
+    }
+
+    private fun selectTtyPhosphor(phosphor: BhTtyPhosphor) {
+        ttyPhosphor = phosphor
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(KEY_TTY_PHOSPHOR, phosphor.id).apply()
     }
 
     private fun toggleDarkMode() {
         darkMode = !darkMode
-        getSharedPreferences("bh_ui_prefs", MODE_PRIVATE).edit().putBoolean(KEY_DARK_MODE, darkMode).apply()
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(KEY_DARK_MODE, darkMode).apply()
+    }
+
+    private fun toggleVeilMode() {
+        veilMode = !veilMode
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(KEY_VEIL_MODE, veilMode).apply()
     }
 
     private fun toggleTextDensity() {
         textDensity = if (textDensity == BhTextDensity.Compact) BhTextDensity.Comfort else BhTextDensity.Compact
-        getSharedPreferences("bh_ui_prefs", MODE_PRIVATE)
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_COMFORT_DENSITY, textDensity == BhTextDensity.Comfort)
             .apply()
@@ -1057,6 +1345,7 @@ class MainActivity : ComponentActivity() {
     private fun navigateHome() {
         screen = Screen.Home
         selectedIndex = 0
+        atelierGuardOpen = false
         refreshLiveState()
     }
 
@@ -1086,7 +1375,11 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val PREFS_NAME = "bh_ui_prefs"
+        private const val KEY_UI_THEME = "ui_theme"
+        private const val KEY_TTY_PHOSPHOR = "tty_phosphor"
         private const val KEY_DARK_MODE = "dark_mode"
+        private const val KEY_VEIL_MODE = "veil_mode"
         private const val KEY_COMFORT_DENSITY = "comfort_density"
         private const val MAX_NUMBER_LEN = 24
         private const val MAX_CMD_LEN = 80
