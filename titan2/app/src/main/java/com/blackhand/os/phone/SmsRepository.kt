@@ -7,8 +7,10 @@ import android.provider.Telephony
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class SmsThreadSummary(
     val threadId: Long,
@@ -18,6 +20,7 @@ data class SmsThreadSummary(
     val unreadCount: Int,
     val timeLabel: String,
     val timestampMs: Long,
+    val draftPreview: String = "",
 )
 
 data class SmsMessageItem(
@@ -25,16 +28,18 @@ data class SmsMessageItem(
     val body: String,
     val mine: Boolean,
     val timestampMs: Long,
+    val timeLabel: String,
+    val dayLabel: String,
 )
 
-/** Reads Android's SMS store, sends texts via SmsManager, and persists drafts locally. Draws nothing. */
+/** Reads Android's SMS store, persists local drafts, and sends texts via SmsManager. Draws nothing. */
 class SmsRepository(
     private val context: Context,
     private val contacts: ContactsLookup,
 ) {
     private val draftPrefs = context.getSharedPreferences("bh_sms_drafts", Context.MODE_PRIVATE)
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-    private val dayFmt = DateTimeFormatter.ofPattern("dd/MM")
+    private val dayFmt = DateTimeFormatter.ofPattern("dd MMM", Locale.US)
 
     fun hasReadPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
@@ -48,8 +53,7 @@ class SmsRepository(
         if (!hasReadPermission()) return emptyList()
         val byKey = LinkedHashMap<String, SmsThreadSummary>()
         val nameCache = HashMap<String, String>()
-        val nowDay = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate()
-
+        val nowDay = LocalDate.now()
         try {
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
@@ -73,10 +77,10 @@ class SmsRepository(
                 val typeCol = cursor.getColumnIndex(Telephony.Sms.TYPE)
 
                 while (cursor.moveToNext()) {
-                    val tid = if (tidCol >= 0) cursor.getLong(tidCol) else -1L
                     val addr = if (addrCol >= 0) cursor.getString(addrCol)?.trim().orEmpty() else ""
                     if (addr.isEmpty()) continue
-                    val body = if (bodyCol >= 0) cursor.getString(bodyCol)?.replace('\n', ' ').orEmpty() else ""
+                    val tid = if (tidCol >= 0) cursor.getLong(tidCol) else -1L
+                    val body = if (bodyCol >= 0) cursor.getString(bodyCol)?.replace('\n', ' ')?.trim().orEmpty() else ""
                     val ts = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
                     val isRead = if (readCol >= 0) cursor.getInt(readCol) != 0 else true
                     val type = if (typeCol >= 0) cursor.getInt(typeCol) else Telephony.Sms.MESSAGE_TYPE_INBOX
@@ -88,7 +92,12 @@ class SmsRepository(
                         if (byKey.size >= limit) continue
                         val name = nameCache.getOrPut(addr) { contacts.displayNameFor(addr) ?: addr }
                         val dt = Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault())
-                        val label = if (dt.toLocalDate() == nowDay) dt.format(timeFmt) else dt.format(dayFmt)
+                        val label = if (dt.toLocalDate() == nowDay) {
+                            dt.format(timeFmt)
+                        } else {
+                            dt.format(dayFmt).uppercase(Locale.US)
+                        }
+                        val draft = loadDraft(addr).replace('\n', ' ').trim()
                         byKey[key] = SmsThreadSummary(
                             threadId = tid,
                             address = addr,
@@ -97,6 +106,7 @@ class SmsRepository(
                             unreadCount = if (isUnreadInbox) 1 else 0,
                             timeLabel = label,
                             timestampMs = ts,
+                            draftPreview = draft,
                         )
                     } else if (isUnreadInbox) {
                         byKey[key] = existing.copy(unreadCount = existing.unreadCount + 1)
@@ -112,6 +122,8 @@ class SmsRepository(
     fun loadMessages(address: String, threadId: Long? = null, limit: Int = 80): List<SmsMessageItem> {
         if (!hasReadPermission() || address.isBlank()) return emptyList()
         val results = mutableListOf<SmsMessageItem>()
+        val today = LocalDate.now()
+        val yesterday = today.minusDays(1)
         val selection = if (threadId != null && threadId > 0) {
             "${Telephony.Sms.THREAD_ID} = ?"
         } else {
@@ -140,12 +152,20 @@ class SmsRepository(
                     val body = if (bodyCol >= 0) cursor.getString(bodyCol).orEmpty() else ""
                     val type = if (typeCol >= 0) cursor.getInt(typeCol) else Telephony.Sms.MESSAGE_TYPE_INBOX
                     val ts = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
+                    val dt = Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault())
+                    val day = when (dt.toLocalDate()) {
+                        today -> "TODAY"
+                        yesterday -> "YESTERDAY"
+                        else -> dt.format(dayFmt).uppercase(Locale.US)
+                    }
                     results.add(
                         SmsMessageItem(
                             id = id,
                             body = body,
                             mine = type != Telephony.Sms.MESSAGE_TYPE_INBOX,
                             timestampMs = ts,
+                            timeLabel = dt.format(timeFmt),
+                            dayLabel = day,
                         )
                     )
                 }
